@@ -1,0 +1,47 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; font: 13px/1.4 "Segoe UI", system-ui, sans-serif; color: #23272f; }
+body { display: flex; flex-direction: column; overflow: hidden; }
+header { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid #dde1e7; background: #fff; flex-wrap: wrap; }
+header strong { font-size: 15px; margin-right: 8px; }
+.grow { flex: 1; }
+button, select, input { font: inherit; color: inherit; border: 1px solid #cfd4dc; background: #fff; border-radius: 6px; padding: 5px 10px; }
+button, select { cursor: pointer; }
+button:hover { background: #f1f4f9; }
+button.primary { background: #1f9d63; border-color: #1f9d63; color: #fff; font-weight: 600; }
+button.primary:hover { background: #188a55; }
+#status { font-size: 12px; color: #6a7280; }
+#status.dirty { color: #b45309; font-weight: 600; }
+#status.bad { color: #c0392b; font-weight: 600; }
+button.on { background: #2f6fed; border-color: #2f6fed; color: #fff; }
+.seg { display: flex; }
+.seg button { border-radius: 0; margin-left: -1px; }
+.seg button:first-child { border-radius: 6px 0 0 6px; }
+.seg button:last-child { border-radius: 0 6px 6px 0; }
+main { flex: 1; display: flex; min-height: 0; }
+nav { width: 160px; border-right: 1px solid #dde1e7; background: #fafbfc; padding: 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+nav h4, aside h4 { margin: 8px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #7a828f; }
+nav button { text-align: left; }
+nav button b { display: inline-block; width: 18px; opacity: .55; }
+#stage { flex: 1; position: relative; min-width: 0; background: #f4f5f7; }
+#plan { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#three { position: absolute; inset: 0; }
+#three p { padding: 20px; }
+#hint { position: absolute; left: 10px; bottom: 10px; background: rgba(30, 34, 42, .85); color: #fff; padding: 6px 10px; border-radius: 6px; pointer-events: none; max-width: 90%; }
+aside { width: 240px; border-left: 1px solid #dde1e7; background: #fff; padding: 10px 12px; overflow-y: auto; }
+aside label { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 5px 0; }
+aside input, aside select { width: 112px; padding: 3px 6px; }
+aside .row { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+aside .stat { display: flex; justify-content: space-between; margin: 3px 0; }
+aside .danger { color: #c0392b; border-color: #e6b3ad; }
+aside small { color: #7a828f; display: block; margin-top: 8px; }
+@media (max-width: 800px) { nav { width: 120px; } aside { width: 190px; } aside input, aside select { width: 80px; } }
+#project { max-width: 190px; font-weight: 600; }
+button.danger { color: #c0392b; border-color: #e6b3ad; }
+.modal-back { position: fixed; inset: 0; background: rgba(20, 24, 32, .45); display: flex; align-items: center; justify-content: center; z-index: 10; }
+.modal { background: #fff; border-radius: 10px; padding: 16px 18px; width: min(360px, 92vw); box-shadow: 0 10px 40px rgba(0, 0, 0, .3); }
+.modal h3 { margin: 0 0 10px; font-size: 16px; }
+.modal label { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; color: #5a6270; }
+.modal input, .modal select { width: 100%; padding: 6px 8px; }
+.modal p { margin: 4px 0 8px; }
+.modal .row.end { justify-content: flex-end; margin-top: 14px; }
+.modal button.danger { background: #c0392b; border-color: #c0392b; color: #fff; }

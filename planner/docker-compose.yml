@@ -1,0 +1,12 @@
+# House Planner. Start it once with:  docker compose up -d --build
+# "restart: unless-stopped" brings it back every time Docker starts (until you run "docker compose down").
+# Your plan is saved to ./data/plan.json on this computer, so it survives rebuilds.
+services:
+  planner:
+    build: .
+    container_name: house-planner
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PLANNER_PORT:-8790}:8790"   # only reachable from this computer
+    volumes:
+      - ./data:/data

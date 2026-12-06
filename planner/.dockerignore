@@ -1,0 +1,6 @@
+data/
+.git
+*.bat
+Dockerfile
+docker-compose.yml
+.dockerignore

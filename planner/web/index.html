@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>House Planner</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<header>
+  <strong>House Planner</strong>
+  <select id="project" title="Switch project"></select>
+  <button id="newProj" class="primary">＋ New project</button>
+  <button id="renameProj">Rename</button>
+  <button id="delProj">Delete</button>
+  <div class="seg" id="floorSeg"><button data-floor="0" class="on">Ground floor</button><button data-floor="1">2nd floor</button></div>
+  <div class="seg" id="viewSeg"><button data-view="2d" class="on">2D</button><button data-view="3d">3D</button></div>
+  <span class="grow"></span>
+  <button id="undo" title="Ctrl+Z">Undo</button>
+  <button id="redo" title="Ctrl+Y">Redo</button>
+  <button id="play">▶ Open / close doors</button>
+  <span id="status" title="Where your work is stored"></span>
+  <button id="saveBtn" class="primary" title="Ctrl+S">Save</button>
+  <button id="export" title="Download a copy as a .json file">Export</button>
+  <button id="load" title="Load a .json plan file">Import</button>
+  <button id="png">PNG</button>
+  <input type="file" id="file" accept=".json" hidden>
+</header>
+<main>
+  <nav id="tools">
+    <h4>Draw</h4>
+    <button data-tool="select" class="on"><b>V</b>Select / move</button>
+    <button data-tool="lot"><b>L</b>Lot boundary</button>
+    <button data-tool="room"><b>R</b>Room area</button>
+    <button data-tool="wall"><b>W</b>Wall</button>
+    <button data-tool="door"><b>D</b>Door</button>
+    <button data-tool="window"><b>N</b>Window</button>
+    <button data-tool="stair"><b>S</b>Stairs</button>
+    <button data-tool="item" data-kind="landing">Stair landing</button>
+    <h4>Objects</h4>
+    <button data-tool="item" data-kind="column">Column</button>
+    <button data-tool="item" data-kind="bed">Bed</button>
+    <button data-tool="item" data-kind="toilet">Toilet</button>
+    <button data-tool="item" data-kind="counter">Kitchen counter</button>
+    <button data-tool="item" data-kind="table">Table</button>
+    <button data-tool="item" data-kind="closet">Closet</button>
+    <button data-tool="item" data-kind="car">Sedan car</button>
+  </nav>
+  <section id="stage">
+    <canvas id="plan"></canvas>
+    <div id="three" hidden></div>
+    <div id="hint"></div>
+  </section>
+  <aside id="panel"></aside>
+</main>
+<script src="model.js"></script>
+<script src="editor.js"></script>
+<script src="view3d.js"></script>
+</body>
+</html>

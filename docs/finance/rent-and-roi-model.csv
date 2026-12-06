@@ -1,0 +1,100 @@
+﻿
+"== 1. RENT COMPS (searched 2026-12-01; aggregator pages, many undated; verify on ground) =="
+Source,Location,Type,Area sqm,Rent PHP/mo,Date/notes
+Search snippet (listing aggregator),"Villa San Isidro, San Jose, Rodriguez","New apartment 1BR/1CR, max 5 pax",n/a,6000,undated; best direct comp
+waa2.ph,"San Isidro, Rodriguez",House 2 rooms,n/a,7000,undated
+waa2.ph,Rizal (near Rodriguez),House 2BR,50,10600,undated
+Lamudi / Dot Property,"Manggahan (Lamar Subd.), Rodriguez",House 2BR,49.5,9500,active Dec 2026 page
+Lamudi / Dot Property,"Manggahan, Rodriguez",House 2BR corner,52,11000,active Dec 2026 page
+Lamudi / Dot Property,"San Jose, Rodriguez",House 2BR,52,11000,active Dec 2026 page
+OnePropertee (Jun 2025),Rodriguez/Montalban,House 1BR,n/a,8000,Jun 2025
+OnePropertee (Jun 2025),Rodriguez/Montalban,Rowhouse 2BR,n/a,10000,Jun 2025
+rentscout.ph,"Guitnang Bayan 1, San Mateo",1BR unit + motor parking,n/a,7500,2026
+rentscout.ph,San Mateo,1BR condo,n/a,7500,2026
+rentscout.ph,"Eastern View Park, San Mateo",Apartment,n/a,8000,last seen Aug 1
+rentscout.ph,"Banaba, San Mateo",Room+kitchen+bath,n/a,5000,2026
+rentscout.ph,San Mateo,Studio apartment,n/a,3000,2026
+OnePropertee,"San Jose del Monte, Bulacan (similar fringe)",Studio w/ internet,28,4500,Nov 2026
+Excluded,"waa2 Rodriguez 1BR 50sqm 35,000 / 2BR 45sqm 29,000; Dot Property 1BR furnished 45,000; FazWaz Rizal 1BR avg 35,700",outliers / likely mislabeled,,,
+
+== Rent assumption per unit (PHP/mo) ==
+Unit,Low,Likely,High
+~25-28 sqm (3-unit mix),4500,5750,7000
+~40 sqm 2BR (2-unit mix),7500,8500,10000
+Garage -> micro studio ~15-16 sqm,3500,4000,4500
+
+== 2. UNIT MIX (likely rents) ==
+Mix,Units,Gross potential/yr,Vacancy,Effective/yr,Opex/yr,Tax/yr,NOI/yr,Notes
+3 x 25 sqm,3,207000,0.08,190440,31890,15235,143315,deeper tenant pool at <=6k; vacancy spread over 3 units
+2 x 40 sqm,2,204000,0.1,183600,31680,14688,137232,fewer walls/kitchens/CRs/meters: build cost ~5-8% lower; 1 vacancy = 50% income loss
+3 x 25 + garage studio (later),4,255000,0.09,232050,35250,18564,178236,garage conversion cost ~80-150k
+
+== 3. GARAGE CONVERSION OPTIONS (likely) ==
+Option,Added rent PHP/mo,Added NOI/yr,Conversion cost low,Conversion cost high,Payback yrs (low-high cost)
+"Micro studio (own CR + sink, own meters)",4000,36826,100000,150000,2.7-4.1
+Extra bedroom for Unit A (Unit A becomes ~42 sqm 2BR),2000,18413,50000,90000,2.7-4.9
+Rent as parking slot to a neighbour (before conversion),1000,9206,0,0,immediate
+
+== 4. OPERATING COSTS - 3 x 25 sqm at likely rent ==
+Item,PHP/yr,Basis
+Gross potential rent,207000,"3 x 5,750 x 12"
+Vacancy allowance,-16560,8% (~1 month/yr per unit)
+Real property tax,-12000,range 6k-18k; basic 1% + SEF 1% of assessed value; confirm with Rodriguez Assessor
+Common meter (house),-5400,stair/hall lights; 300-600/mo
+Maintenance reserve,-14490,"7% of gross (paint, plumbing, roof, turnover cleaning)"
+Insurance,0,optional fire policy 3-6k/yr
+Management,0,self-managed; caretaker 5-10% if hired
+Income tax,-15235,8% of gross receipts (option); graduated + 40% OSD may be lower
+Net operating income after tax,143315,
+
+== 5. RETURNS at total project cost (3 x 25 sqm; land excluded) ==
+Project cost,Rent case,Gross rent/yr,NOI after tax/yr,Gross yield,Net yield,Simple payback yrs
+1300000,low,162000,108377,12.5%,8.3%,12.0
+1300000,likely,207000,143315,15.9%,11.0%,9.1
+1300000,high,252000,178253,19.4%,13.7%,7.3
+3000000,low,162000,108377,5.4%,3.6%,27.7
+3000000,likely,207000,143315,6.9%,4.8%,20.9
+3000000,high,252000,178253,8.4%,5.9%,16.8
+4000000,low,162000,108377,4.0%,2.7%,36.9
+4000000,likely,207000,143315,5.2%,3.6%,27.9
+4000000,high,252000,178253,6.3%,4.5%,22.4
+Note,1.3M row is theoretical: 1.3M is not expected to build 3 finished units (see brief risk #1)
+Benchmark,Pag-IBIG MP2 savings has paid ~6-7%/yr tax-free dividends in recent years; time deposits ~4-6% gross
+
+== 5b. PHASED BUILD: 1.3M = structure for ground floor + Unit A finished (2F slab as temp roof) ==
+Remaining cost to finish 2F (Units B+C),Owner extra savings/yr,Rent case,Years to fund 2F (Unit A rent only),Years to fund garage studio afterwards
+1200000,0,likely,27.3,0.9
+1200000,100000,likely,8.3,0.5
+1200000,200000,likely,4.9,0.4
+1700000,0,likely,38.7,0.9
+1700000,100000,likely,11.8,0.5
+1700000,200000,likely,7.0,0.4
+2500000,0,likely,56.9,0.9
+2500000,100000,likely,17.4,0.5
+2500000,200000,likely,10.2,0.4
+Unit A only NOI/yr (likely),43972
+
+"== 6. SENSITIVITY (3 x 25 sqm, base cost 3.0M and 4.0M, likely rent) =="
+Scenario,Cost,NOI/yr,Net yield,Payback yrs
+Base (base 3.0M),3000000,143315,4.8%,20.9
+Rent -10% (base 3.0M),3000000,127243,4.2%,23.6
+Cost +15% (base 3.0M),3450000,143315,4.2%,24.1
+Rent -10% and cost +15% (base 3.0M),3450000,127243,3.7%,27.1
+Vacancy 15% (base 3.0M),3000000,129984,4.3%,23.1
+"Rent -10%, cost +15%, vacancy 15% (base 3.0M)",3450000,115246,3.3%,29.9
+Base (base 4.0M),4000000,143315,3.6%,27.9
+Rent -10% (base 4.0M),4000000,127243,3.2%,31.4
+Cost +15% (base 4.0M),4600000,143315,3.1%,32.1
+Rent -10% and cost +15% (base 4.0M),4600000,127243,2.8%,36.2
+Vacancy 15% (base 4.0M),4000000,129984,3.2%,30.8
+"Rent -10%, cost +15%, vacancy 15% (base 4.0M)",4600000,115246,2.5%,39.9
+
+== 7. LOAN TO FILL GAP (illustrative; eligibility for rental use not confirmed) ==
+Borrow,Rate,Term yrs,Monthly amortisation,3-unit NOI/mo (likely),Monthly cash flow
+1700000,6.25%,15,14576,11943,-2633
+1700000,6.25%,25,11214,11943,729
+1700000,9.00%,15,17243,11943,-5300
+2700000,6.25%,25,17811,11943,-5868
+2700000,9.00%,15,27385,11943,-15442
+
+== ASSUMPTIONS / OPEN QUESTIONS / HAND-OFFS: see rent-and-roi.md ==
