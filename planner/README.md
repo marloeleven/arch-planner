@@ -11,7 +11,7 @@
 
 ## GitHub Pages (static hosting)
 
-- `web/` is a fully static site; `.github/workflows/pages.yml` (repo root) publishes it. In the GitHub repo: **Settings → Pages → Source: GitHub Actions**, then push to `main`.
+- `web/` is a fully static site; `.github/workflows/pages.yml` (repo root) publishes it. In the GitHub repo: **Settings → Pages → Source: GitHub Actions**, then push to `main` or `master`.
 - On a static host there is no server, so projects are saved **in the visitor's browser** (IndexedDB, falling back to LocalStorage). Data is per browser and per site address; **Export → JSON** is the backup, **Import** restores it.
 - First visit seeds a project from `web/default-project.json` (the Apartment design). **New project → Apartment (default project)** makes another copy of it.
 - To refresh the default after changing the design locally: `copy data\projects\apartment-v5-61e6.json web\default-project.json`, then push.
