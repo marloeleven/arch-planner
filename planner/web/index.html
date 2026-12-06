@@ -19,7 +19,9 @@
   <button id="newProj" class="primary">＋ New project</button>
   <button id="renameProj">Rename</button>
   <button id="delProj">Delete</button>
-  <div class="seg" id="floorSeg"><button data-floor="0" class="on">Ground floor</button><button data-floor="1">2nd floor</button></div>
+  <div class="seg" id="floorSeg"></div>
+  <button id="addFloor" title="Add a floor on top">＋ Floor</button><button id="delFloor" title="Remove the floor you are on">－ Floor</button>
+  <div class="seg" id="layerSeg" title="Planning layers"><button data-layer="plan" class="on">Plan</button><button data-layer="struct">Structure</button><button data-layer="elec">Electrical</button><button data-layer="plumb">Plumbing</button></div>
   <div class="seg" id="viewSeg"><button data-view="2d" class="on">2D</button><button data-view="3d">3D</button></div>
   <span class="grow"></span>
   <button id="undo" title="Ctrl+Z">Undo</button>
@@ -27,30 +29,42 @@
   <button id="play">▶ Open / close doors</button>
   <span id="status" title="Where your work is stored"></span>
   <button id="saveBtn" class="primary" title="Ctrl+S">Save</button>
-  <button id="export" title="Download a copy as a .json file">Export</button>
+  <button id="export" title="Export drawings (SVG / PNG) or a project file">Export</button>
   <button id="load" title="Load a .json plan file">Import</button>
-  <button id="png">PNG</button>
   <input type="file" id="file" accept=".json" hidden>
 </header>
 <main>
   <nav id="tools">
+    <div id="layerTools"></div>
+    <div id="planTools">
     <h4>Draw</h4>
-    <button data-tool="select" class="on"><b>V</b>Select / move</button>
-    <button data-tool="lot"><b>L</b>Lot boundary</button>
-    <button data-tool="room"><b>R</b>Room area</button>
-    <button data-tool="wall"><b>W</b>Wall</button>
-    <button data-tool="door"><b>D</b>Door</button>
-    <button data-tool="window"><b>N</b>Window</button>
-    <button data-tool="stair"><b>S</b>Stairs</button>
-    <button data-tool="item" data-kind="landing">Stair landing</button>
+    <button data-tool="select" data-key="V" data-icon="↖">Select / move</button>
+    <button data-tool="lot" data-key="L" data-icon="⬚">Lot boundary</button>
+    <button data-tool="room" data-key="R" data-icon="▱">Room area</button>
+    <button data-tool="wall" data-key="W" data-icon="▇">Wall</button>
+    <button data-tool="door" data-key="D" data-icon="🚪">Door</button>
+    <button data-tool="window" data-key="N" data-icon="▭">Window</button>
+    <button data-tool="stair" data-key="S" data-icon="🪜">Stairs</button>
+    <button data-tool="item" data-kind="landing" data-key="G" data-icon="▬">Stair landing</button>
     <h4>Objects</h4>
-    <button data-tool="item" data-kind="column">Column</button>
-    <button data-tool="item" data-kind="bed">Bed</button>
-    <button data-tool="item" data-kind="toilet">Toilet</button>
-    <button data-tool="item" data-kind="counter">Kitchen counter</button>
-    <button data-tool="item" data-kind="table">Table</button>
-    <button data-tool="item" data-kind="closet">Closet</button>
-    <button data-tool="item" data-kind="car">Sedan car</button>
+    <button data-tool="item" data-kind="column" data-key="C" data-icon="■">Column</button>
+    <button data-tool="item" data-kind="bed" data-key="B" data-icon="🛏">Bed</button>
+    <button data-tool="item" data-kind="toilet" data-key="T" data-icon="🚽">Toilet</button>
+    <button data-tool="item" data-kind="sofa" data-key="O" data-icon="🛋">Sofa</button>
+    <button data-tool="item" data-kind="tv" data-key="Y" data-icon="📺">TV + stand</button>
+    <button data-tool="item" data-kind="chair" data-key="H" data-icon="🪑">Dining chair</button>
+    <button data-tool="item" data-kind="washer" data-key="M" data-icon="🧺">Washing machine</button>
+    <button data-tool="item" data-kind="fridge" data-key="X" data-icon="🧊">Refrigerator</button>
+    <button data-tool="item" data-kind="wac" data-key="2" data-icon="❄">Window aircon</button>
+    <button data-tool="item" data-kind="nightstand" data-key="J" data-icon="🗄">Nightstand</button>
+    <button data-tool="item" data-kind="shower" data-key="U" data-icon="🚿">Shower</button>
+    <button data-tool="item" data-kind="sink" data-key="K" data-icon="🚰">Lavatory (sink)</button>
+    <button data-tool="item" data-kind="counter" data-key="P" data-icon="🍳">Kitchen counter</button>
+    <button data-tool="item" data-kind="table" data-key="A" data-icon="🍽">Table</button>
+    <button data-tool="item" data-kind="closet" data-key="Z" data-icon="🚪">Closet</button>
+    <button data-tool="item" data-kind="car" data-key="I" data-icon="🚗">Sedan car</button>
+    <button data-tool="item" data-kind="person" data-key="1" data-icon="🧍">Person (size check)</button>
+    </div>
   </nav>
   <section id="stage">
     <canvas id="plan"></canvas>
@@ -61,6 +75,9 @@
 </main>
 <script src="model.js"></script>
 <script src="editor.js"></script>
+<script src="layers.js"></script>
+<script src="roof.js"></script>
+<script src="export.js"></script>
 <script src="view3d.js"></script>
 </body>
 </html>

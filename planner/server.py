@@ -34,7 +34,7 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
 
 def valid_plan(p):
     return (isinstance(p, dict) and isinstance(p.get("lot"), list)
-            and isinstance(p.get("floors"), list) and len(p["floors"]) == 2)
+            and isinstance(p.get("floors"), list) and 1 <= len(p["floors"]) <= 12)
 
 
 def migrate_legacy():

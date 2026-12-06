@@ -4,7 +4,7 @@
 window.View3D = (() => {
   let THREE, renderer, scene, camera, controls, model, loading, running = false, framed = false;
   let doors = [];
-  let showFloors = 'all';
+  let showFloors = 'all', floorPick = null;
   const box = document.querySelector('#three');
 
   async function init() {
@@ -16,9 +16,18 @@ window.View3D = (() => {
     box.replaceChildren(renderer.domElement);
     const pick = document.createElement('select');
     pick.style.cssText = 'position:absolute;top:10px;left:10px';
-    [['all', 'Both floors'], ['0', 'Ground floor only'], ['1', '2nd floor only']].forEach(([v, t]) => pick.add(new Option(t, v)));
+    floorPick = pick;
     pick.onchange = () => { showFloors = pick.value; rebuild(); };
     box.append(pick);
+    const lay = document.createElement('div');
+    lay.style.cssText = 'position:absolute;top:10px;left:150px;display:flex;gap:10px;background:#fffc;padding:5px 10px;border-radius:6px;font:13px Segoe UI,sans-serif';
+    [['plan', 'Plan'], ['roof', 'Roof'], ['struct', 'Structure'], ['elec', 'Electrical'], ['plumb', 'Plumbing']].forEach(([k, t]) => {
+      const l = document.createElement('label'), c = document.createElement('input');
+      c.type = 'checkbox'; c.dataset.k = k; c.checked = App.show3d[k]; c.style.marginRight = '4px';
+      c.onchange = () => { App.show3d[k] = c.checked; rebuild(); };
+      l.append(c, t); l.style.cursor = 'pointer'; lay.append(l);
+    });
+    lay.id = 'layerChecks'; box.append(lay);
 
     scene = new THREE.Scene();
     scene.background = new THREE.Color('#dfe9f3');
@@ -173,14 +182,98 @@ window.View3D = (() => {
       part(0, 0.3, 0, w, h * 0.4, d, color);
       part(0, 0.3 + h * 0.4, -d * 0.05, w * 0.9, h * 0.38, d * 0.5, '#aebbca');
       for (const i of [-1, 1]) for (const j of [-1, 1]) part(i * (w / 2 - 0.08), 0, j * d * 0.32, 0.2, 0.6, 0.6, '#23262b');
+    } else if (it.kind === 'sofa') {
+      part(0, 0, 0, w, 0.42, d, color);
+      part(0, 0.42, d / 2 - 0.1, w, 0.43, 0.18, color);                       // backrest
+      for (const i of [-1, 1]) part(i * (w / 2 - 0.08), 0.42, -0.05, 0.16, 0.2, d - 0.1, '#7a8ca1');   // arms
+    } else if (it.kind === 'tv') {
+      part(0, 0, 0, w, 0.45, d, color);                                       // stand
+      part(0, 0.45, d / 2 - 0.1, w * 0.9, 0.55, 0.05, '#15181c');              // screen, facing the front (-y)
+    } else if (it.kind === 'chair') {
+      part(0, 0.42, 0, w, 0.05, d, color);
+      part(0, 0.47, d / 2 - 0.03, w, 0.43, 0.05, color);
+      for (const i of [-1, 1]) for (const j of [-1, 1]) part(i * (w / 2 - 0.03), 0, j * (d / 2 - 0.03), 0.04, 0.42, 0.04, color);
+    } else if (it.kind === 'wac') {
+      part(0, 0, 0, w, h, d, color);                                          // casing; the back (+y) half sticks out of the window
+      part(0, h * 0.15, -d / 2 - 0.01, w * 0.8, h * 0.5, 0.02, '#9aa5b1');   // front grille
+      part(w * 0.3, h * 0.75, -d / 2 - 0.01, 0.06, 0.03, 0.02, '#4caf50');
+      for (const k of [0.2, 0.4, 0.6, 0.8]) part(0, h * k, d / 2 + 0.005, w * 0.8, 0.012, 0.01, '#8a94a0');   // outdoor louvres
+      for (const i of [-1, 1]) part(i * w * 0.32, -0.12, d / 2 - 0.2, 0.04, 0.12, 0.2, '#6b7280');            // bracket under the unit
+    } else if (it.kind === 'washer') {
+      part(0, 0, 0, w, h, d, color);
+      const dr = mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.03, 20), mat('#8fb0c8'), g);
+      dr.rotation.x = Math.PI / 2; dr.position.set(0, h * 0.5, d / 2 + 0.01);   // round door on the front (-y) face
+    } else if (it.kind === 'fridge') {
+      part(0, 0, 0, w, h, d, color);
+      part(w / 2 - 0.08, 0.9, d / 2 + 0.01, 0.03, 0.5, 0.03, '#9aa3ad');
+    } else if (it.kind === 'shower') {
+      part(0, 0, 0, w, 0.08, d, '#dbe9f1');                              // tray
+      part(w / 2 - 0.06, 0, -d / 2 + 0.06, 0.03, 2.0, 0.03, '#9aa3ad');   // riser pipe in the back corner
+      part(w / 2 - 0.2, 1.95, -d / 2 + 0.1, 0.22, 0.03, 0.14, '#9aa3ad');  // shower head
+    } else if (it.kind === 'sink') {
+      part(0, 0, d / 2 - 0.08, 0.12, 0.65, 0.12, color);                 // pedestal
+      part(0, 0.65, 0, w, 0.2, d, color);                               // basin
+    } else if (it.kind === 'person') {
+      part(0, 0, 0, w, h - 0.28, d, '#3f5f8f');                    // body: 0.5 x 0.3 m, 1.7 m overall
+      const hd = mesh(new THREE.SphereGeometry(0.115, 14, 10), mat('#f2d2b0'), g); hd.position.set(0, h - 0.14, 0);
     } else if (it.kind === 'counter') {
       part(0, 0, 0, w, h - 0.05, d, color);
       part(0, h - 0.05, 0, w + 0.02, 0.05, d + 0.02, '#5d6169');
+      const sw = Math.min(0.5, w * 0.3), sd = Math.min(0.38, d * 0.65), sg = it.swap ? -1 : 1, sx = -w * 0.25 * sg, cx = w * 0.25 * sg;
+      part(sx, h, 0, sw, 0.012, sd, '#aebfcc');                                    // sink bowl
+      part(sx, h, d / 2 - 0.07, 0.03, 0.22, 0.03, '#9aa3ad'); part(sx, h + 0.19, d / 2 - 0.15, 0.03, 0.03, 0.17, '#9aa3ad');   // tap
+      const hw = Math.min(0.58, w * 0.32), hd = Math.min(0.46, d * 0.78);
+      part(cx, h, 0, hw, 0.015, hd, '#1b1d21');                                   // hob
+      for (const i of [-1, 1]) for (const j of [-1, 1]) { const b = mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.012, 16), mat('#e8b04a'), g); b.position.set(cx + i * hw * 0.24, h + 0.02, -j * hd * 0.22); }
     } else part(0, 0, 0, w, h, d, color);
   }
 
+  function syncFloorOptions() {
+    const n = App.plan.floors.length, want = ['all', ...App.plan.floors.map((f, i) => String(i))];
+    if (floorPick.options.length === want.length && want.includes(showFloors)) return;
+    floorPick.replaceChildren(); floorPick.add(new Option(n > 1 ? 'All floors' : 'The floor', 'all'));
+    App.plan.floors.forEach((f, i) => floorPick.add(new Option(floorName(i) + ' only', String(i))));
+    if (!want.includes(showFloors)) showFloors = 'all';
+    floorPick.value = showFloors;
+  }
+  function buildRoof() {
+    const n = App.plan.floors.length;
+    if (!App.show3d.roof || !(showFloors === 'all' || +showFloors === n - 1)) return;
+    const g = roofGeom(App.plan), r = roofOf(App.plan); if (!g) return;
+    const z0 = (showFloors === 'all' ? n : 1) * FLOOR_H, P = p => new THREE.Vector3(p.x, z0 + p.z, -p.y);
+    if (g.type === 'flat') {
+      const w = g.outer.x1 - g.outer.x0, d = g.outer.y1 - g.outer.y0, c = { x: (g.outer.x0 + g.outer.x1) / 2, y: (g.outer.y0 + g.outer.y1) / 2 };
+      const slabM = mesh(new THREE.BoxGeometry(w, r.thick, d), mat(r.color)); slabM.position.set(c.x, z0 + r.thick / 2, -c.y);
+      const I = g.inner, pt = 0.15, h = r.parapet;
+      [[I.x0, I.y0, I.x1, I.y0], [I.x0, I.y1, I.x1, I.y1], [I.x0, I.y0, I.x0, I.y1], [I.x1, I.y0, I.x1, I.y1]].forEach(([ax, ay, bx, by]) => beam({ x: ax, y: ay }, { x: bx, y: by }, z0 + r.thick, z0 + r.thick + h, pt, mat('#e9e4da')));
+      return;
+    }
+    const frame = roofFrame(App.plan), showFrame = !!(frame && frame.fr.show);
+    for (const fc of g.faces) {
+      const v = fc.pts.map(P), pos = [];
+      for (let i = 1; i < v.length - 1; i++) pos.push(v[0].x, v[0].y, v[0].z, v[i].x, v[i].y, v[i].z, v[i + 1].x, v[i + 1].y, v[i + 1].z);
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.computeVertexNormals();
+      const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: fc.wall ? '#f3efe6' : r.color, side: THREE.DoubleSide, transparent: showFrame && !fc.wall, opacity: showFrame && !fc.wall ? 0.3 : 1 }));
+      m.castShadow = true; m.receiveShadow = true; model.add(m);
+      if (!fc.wall && !showFrame) { const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), new THREE.LineBasicMaterial({ color: '#5a2418' })); model.add(e); }
+    }
+    if (showFrame) buildFraming(frame, z0);
+  }
+
+  function buildFraming(frame, z0) {
+    const colors = { rafter: '#c8975a', tie: '#c8975a', post: '#c8975a', ridge: '#a8733a', hip: '#a8733a', purlin: '#7f9db8' };
+    const X = new THREE.Vector3(1, 0, 0);
+    for (const x of frame.members) {
+      const a = new THREE.Vector3(x.a.x, z0 + x.a.z, -x.a.y), b = new THREE.Vector3(x.b.x, z0 + x.b.z, -x.b.y), d = b.clone().sub(a), L = d.length();
+      if (L < 0.02) continue;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(L, x.size[1], x.size[0]), mat(colors[x.kind] || '#c8975a'));
+      m.position.copy(a.clone().add(b).multiplyScalar(0.5)); m.quaternion.setFromUnitVectors(X, d.normalize());
+      m.castShadow = true; model.add(m);
+    }
+  }
   function rebuild() {
     if (!scene) return;
+    syncFloorOptions();
     if (model) {
       scene.remove(model);
       model.traverse(o => { if (o.geometry) o.geometry.dispose(); });
@@ -193,14 +286,49 @@ window.View3D = (() => {
       const base = showFloors === 'all' ? i * FLOOR_H : 0;
       fl.rooms.forEach(r => {
         // upper floors only have slabs where a room or terrace is drawn, so stair openings stay open
-        if (i > 0) slab(r.pts, base, 0.12, mat(r.type === 'terrace' ? '#a9c79b' : '#cfc6b4'));
-        else slab(r.pts, base + 0.012, 0.012, mat(r.type === 'terrace' ? '#a9c79b' : '#e4d9c3'));
+        const tone = { terrace: ['#a9c79b', '#a9c79b'], common: ['#d9cfbd', '#d9cfbd'] }[r.type] || ['#cfc6b4', '#e4d9c3'];
+        if (i > 0) slab(r.pts, base, 0.12, mat(tone[0]));
+        else slab(r.pts, base + 0.012, 0.012, mat(tone[1]));
       });
-      fl.walls.forEach(w => buildWall(fl, w, base));
-      fl.items.forEach(it => buildItem(it, base));
+      const sh = App.show3d, ghost = !sh.plan;
+      if (sh.plan) { fl.walls.forEach(w => buildWall(fl, w, base)); fl.items.forEach(it => buildItem(it, base)); }
+      else if (sh.struct || sh.elec || sh.plumb) fl.walls.forEach(w => { if (w.type !== 'railing') beam(w.a, w.b, base, base + w.h, w.t, mat('#cfd3d8', 0.22)); });
+      (fl.mep || []).forEach(e => buildMep(e, base, i, sh));
     });
+    buildRoof();
     updateDoors();
     if (!framed) frame();
+  }
+
+  function buildMep(e, base, i, sh) {
+    if (!sh[e.cat]) return;
+    const at = (x, y, z) => ({ x, y: z, z: -y });
+    const put = (geo, color, x, y, z) => { const m = mesh(geo, mat(color)); m.position.set(x, z, -y); return m; };
+    if (e.cat === 'struct') {
+      if (e.kind === 'post') put(new THREE.BoxGeometry(e.w, FLOOR_H, e.d), '#d9822b', e.x, e.y, base + FLOOR_H / 2);
+      else if (e.kind === 'footing' && i === 0) put(new THREE.BoxGeometry(e.w, 0.4, e.d), '#8a6f4a', e.x, e.y, -0.2);
+      else if (e.kind === 'beam') beam(e.a, e.b, base + FLOOR_H - e.d, base + FLOOR_H, e.w, mat('#b4631a'));
+    } else if (e.cat === 'elec') {
+      if (e.a) { beam(e.a, e.b, base + 2.65, base + 2.7, 0.03, mat('#c2410c')); return; }
+      const z = base + (e.h ?? 1);
+      if (e.kind === 'light') put(new THREE.CylinderGeometry(0.12, 0.12, 0.04, 16), '#fde047', e.x, e.y, base + 2.95);
+      else if (e.kind === 'fan') put(new THREE.CylinderGeometry(0.13, 0.13, 0.05, 16), '#9ca3af', e.x, e.y, base + 2.4);
+      else if (e.kind === 'panel') put(new THREE.BoxGeometry(0.35, 0.5, 0.1), '#374151', e.x, e.y, z);
+      else if (e.kind === 'meter') put(new THREE.BoxGeometry(0.25, 0.3, 0.12), '#4b5563', e.x, e.y, z);
+      else if (e.kind === 'ac') put(new THREE.BoxGeometry(0.3, 0.15, 0.1), '#60a5fa', e.x, e.y, z);
+      else put(new THREE.BoxGeometry(e.kind === 'switch' ? 0.09 : 0.03 + 0.06 * (e.gang || 2), 0.12, 0.04), e.kind === 'switch' ? '#16a34a' : e.kind === 'outlet_wet' ? '#2563eb' : '#c2410c', e.x, e.y, z);
+    } else if (e.cat === 'plumb') {
+      const col = { pipe_supply: '#1d6fa5', pipe_drain: '#8b5a2b', pipe_vent: '#9ca3af' };
+      if (e.a) {
+        const z = e.kind === 'pipe_drain' ? base - (i === 0 ? 0.25 : 0.12) : e.kind === 'pipe_supply' ? base + 2.3 : base + 2.75;
+        const t = e.kind === 'pipe_drain' ? 0.1 : 0.04; beam(e.a, e.b, z, z + t, t, mat(col[e.kind])); return;
+      }
+      if (e.kind === 'stack') put(new THREE.CylinderGeometry(0.06, 0.06, FLOOR_H + 0.4, 12), '#8b5a2b', e.x, e.y, base + FLOOR_H / 2 - 0.1);
+      else if (e.kind === 'septic') { const m = put(new THREE.BoxGeometry(e.w, 1.2, e.d), '#8b5a2b', e.x, e.y, -0.7); m.rotation.y = -(e.rot || 0) * Math.PI / 180; m.material = mat('#8b5a2b', 0.6); }
+      else if (e.kind === 'wtank') put(new THREE.CylinderGeometry(0.5, 0.5, 1.2, 20), '#38bdf8', e.x, e.y, base + 0.6);
+      else if (e.kind === 'heater') put(new THREE.CylinderGeometry(0.17, 0.17, 0.5, 14), '#e5e7eb', e.x, e.y, base + 1.6);
+      else put(new THREE.SphereGeometry(e.kind === 'drain_pt' || e.kind === 'floor_drain' ? 0.05 : 0.04, 8, 8), e.kind === 'supply_pt' || e.kind === 'hosebib' ? '#1d6fa5' : '#8b5a2b', e.x, e.y, base + (e.kind === 'drain_pt' || e.kind === 'floor_drain' || e.kind === 'cleanout' ? 0.02 : 0.5));
+    }
   }
 
   function frame() {
@@ -243,5 +371,6 @@ window.View3D = (() => {
     renderer.render(scene, camera);
     return renderer.domElement.toDataURL('image/png');
   }
-  return { show, hide, rebuild, updateDoors, snapshot };
+  function syncChecks() { document.querySelectorAll('#layerChecks input').forEach(c => { c.checked = App.show3d[c.dataset.k]; }); }
+  return { show, hide, rebuild, syncChecks, updateDoors, snapshot };
 })();

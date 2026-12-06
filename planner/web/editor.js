@@ -2,19 +2,23 @@
 'use strict';
 
 const $ = s => document.querySelector(s);
-const canvas = $('#plan'), ctx = canvas.getContext('2d');
+const canvas = $('#plan');
+let ctx = canvas.getContext('2d');       // swapped for an SVG recorder while exporting
 const STORE = 'house-planner-v1';
 
 const App = {
-  plan: null, floor: 0, tool: 'select', kind: null, sel: null, view: '2d',
+  plan: null, floor: 0, tool: 'select', layer: 'plan', show3d: { plan: true, roof: true, struct: false, elec: false, plumb: false }, guide: null, kind: null, sel: null, view: '2d',
   doorFrac: null,
   cam: { s: 60, ox: 200, oy: 600 },
   draft: [], cursor: null, drag: null,
-  opts: { snap: 0.05, dims: true, ghost: true, swing: true },
+  opts: { snap: 0.05, dims: true, ghost: true, swing: true, facing: true, sizes: true },
   newWall: 'wall', newDoor: 'swing',
   history: [], future: [],
 };
 const F = () => App.plan.floors[App.floor];
+const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th');
+const floorName = i => i === 0 ? 'Ground floor' : ordinal(i + 1) + ' floor';
+const floorCode = i => i === 0 ? 'gf' : (i + 1) + 'f';
 const wallById = (id, fl = F()) => fl.walls.find(w => w.id === id);
 
 // ---------- history & storage ----------
@@ -29,11 +33,11 @@ function commit() {
   persist();
 }
 function persist() {
-  if (!App.server && App.pid) localPut(App.pid, lastSaved);
   markDirty();
 }
 
-// Projects and saving. With the planner server each project is a file in data/projects; without it, projects live in this browser.
+// Projects and saving. With the planner server each project is a file in data/projects; without it (GitHub Pages, or any static host)
+// projects live in this browser's IndexedDB, which has room for very large plans.
 let savedJson = null, savedAt = null, saveFailed = false, saveTimer = 0;
 const AUTOSAVE_KEY = 'house-planner-autosave', LS_PROJECTS = 'house-planner-projects', LS_CUR = 'house-planner-current';
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
@@ -41,53 +45,92 @@ App.server = false; App.pid = null; App.projects = [];
 App.opts.autosave = (() => { try { return localStorage.getItem(AUTOSAVE_KEY) !== 'off'; } catch (e) { return true; } })();
 const localDb = () => { try { return JSON.parse(localStorage.getItem(LS_PROJECTS)) || {}; } catch (e) { return {}; } };
 const localWrite = db => { try { localStorage.setItem(LS_PROJECTS, JSON.stringify(db)); } catch (e) { /* private window */ } };
-const localPut = (id, json) => { const db = localDb(); db[id] = JSON.parse(json); localWrite(db); };
 const byName = (a, b) => a.name.localeCompare(b.name);
 const isJson = r => (r.headers.get('content-type') || '').includes('json');
+
+// IndexedDB: one record per project {id, name, updated, plan}. Falls back to localStorage when IndexedDB is unavailable.
+const IDB = (() => {
+  let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    if (!window.indexedDB) return rej(new Error('IndexedDB is not available'));
+    const r = indexedDB.open('house-planner', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('projects', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+  const tx = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => { const t = db.transaction('projects', mode), rq = fn(t.objectStore('projects')); t.oncomplete = () => res(rq && rq.result); t.onerror = t.onabort = () => rej(t.error); });
+  };
+  return {
+    all: () => tx('readonly', s => s.getAll()),
+    get: id => tx('readonly', s => s.get(id)),
+    put: (id, plan) => tx('readwrite', s => s.put({ id, name: plan.name || 'Untitled', updated: Date.now(), plan })),
+    del: id => tx('readwrite', s => s.delete(id)),
+  };
+})();
+const LocalDb = {
+  all: async () => Object.entries(localDb()).map(([id, plan]) => ({ id, plan })),
+  get: async id => { const p = localDb()[id]; return p ? { id, plan: p } : undefined; },
+  put: async (id, plan) => { const db = localDb(); db[id] = plan; localWrite(db); },
+  del: async id => { const db = localDb(); delete db[id]; localWrite(db); },
+};
+let DB = IDB;
+async function initDb() {
+  try {
+    const rows = await IDB.all(); DB = IDB;
+    if (!rows.length) {                                      // projects an earlier version kept in localStorage move to IndexedDB once
+      for (const [id, plan] of Object.entries(localDb())) await IDB.put(id, plan);
+    }
+  } catch (e) { DB = LocalDb; }
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* best effort: ask the browser not to evict the data */ }
+}
+async function loadDefaultPlan() {          // the apartment project that ships with the site
+  try { const r = await fetch('default-project.json', { cache: 'no-store' }); if (!r.ok) return null; const p = await r.json(); return isPlan(p) ? p : null; } catch (e) { return null; }
+}
 const Store = {
   async list() {
     if (App.server) return (await fetch('api/projects', { cache: 'no-store' })).json();
-    return Object.entries(localDb()).map(([id, p]) => ({ id, name: p.name || 'Untitled' })).sort(byName);
+    return (await DB.all()).map(r => ({ id: r.id, name: r.plan.name || 'Untitled' })).sort(byName);
   },
   async get(id) {
-    if (!App.server) return localDb()[id];
+    if (!App.server) { const r = await DB.get(id); return r && r.plan; }
     const r = await fetch('api/projects/' + id, { cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
   },
   async create(plan) {
-    const json = JSON.stringify(plan);
-    if (!App.server) { const id = 'p' + Date.now().toString(36); localPut(id, json); return id; }
-    const r = await fetch('api/projects', { method: 'POST', headers: JSON_HEADERS, body: json });
+    if (!App.server) { const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); await DB.put(id, plan); return id; }
+    const r = await fetch('api/projects', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(plan) });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return (await r.json()).id;
   },
   async remove(id) {
     if (App.server) { const r = await fetch('api/projects/' + id, { method: 'DELETE' }); if (!r.ok) throw new Error('HTTP ' + r.status); }
-    else { const db = localDb(); delete db[id]; localWrite(db); }
+    else await DB.del(id);
   },
 };
 function updateStatus() {
   const s = $('#status'); if (!s) return;
   const dirty = lastSaved !== savedJson;
   s.className = '';
-  if (!App.server) s.textContent = 'Stored in this browser only';
-  else if (saveFailed) { s.textContent = '⚠ Could not save to disk'; s.className = 'bad'; }
+  const where = App.server ? 'to disk' : 'in this browser';
+  if (saveFailed) { s.textContent = '⚠ Could not save ' + where; s.className = 'bad'; }
   else if (dirty) { s.textContent = '● Unsaved changes'; s.className = 'dirty'; }
-  else s.textContent = '✓ Saved ' + (savedAt ? savedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
-  $('#saveBtn').textContent = App.server ? 'Save' : 'Save file';
+  else s.textContent = '✓ Saved ' + (App.server ? '' : 'in this browser ') + (savedAt ? savedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
 }
 function markDirty() {
   updateStatus();
-  if (App.server && App.opts.autosave) { clearTimeout(saveTimer); saveTimer = setTimeout(savePlan, 1200); }
+  if (App.opts.autosave) { clearTimeout(saveTimer); saveTimer = setTimeout(savePlan, App.server ? 1200 : 600); }
 }
 async function savePlan() {
   clearTimeout(saveTimer);
-  if (!App.server) return exportFile();
   const body = lastSaved, pid = App.pid;
+  if (!pid) return true;
   try {
-    const r = await fetch('api/projects/' + pid, { method: 'PUT', headers: JSON_HEADERS, body });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
+    if (App.server) {
+      const r = await fetch('api/projects/' + pid, { method: 'PUT', headers: JSON_HEADERS, body });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+    } else await DB.put(pid, JSON.parse(body));
     if (pid === App.pid) { savedJson = body; savedAt = new Date(); saveFailed = false; }
   } catch (e) { saveFailed = true; }
   updateStatus();
@@ -104,7 +147,7 @@ function renderProjects() {
 }
 async function refreshProjects() { App.projects = await Store.list(); renderProjects(); }
 async function openProject(id) {
-  if (App.pid && App.pid !== id && App.server && lastSaved !== savedJson && !(await savePlan())) {
+  if (App.pid && App.pid !== id && lastSaved !== savedJson && !(await savePlan())) {
     renderProjects(); alert('The current project could not be saved, so it stays open.'); return;
   }
   let plan;
@@ -114,7 +157,7 @@ async function openProject(id) {
   try { localStorage.setItem(LS_CUR, id); } catch (e) { /* ignore */ }
   setPlan(plan, false);
   setTool('select');
-  savedJson = App.server ? lastSaved : null; savedAt = new Date(); saveFailed = false;
+  savedJson = lastSaved; savedAt = new Date(); saveFailed = false;
   renderProjects(); updateStatus(); fit();
 }
 
@@ -141,17 +184,18 @@ const askName = (value) => { const i = document.createElement('input'); i.type =
 async function newProject() {
   const name = askName('Project ' + (App.projects.length + 1));
   const from = document.createElement('select');
-  [['blank', 'Empty (no lot)'], ['lot', 'Our lot only'], ['a', 'Our lot + Option A'], ['d', 'Our lot + Option D'], ['copy', 'Copy of "' + (App.plan.name || 'current project') + '"']]
+  [['default', 'Apartment (default project)'], ['blank', 'Empty (no lot)'], ['lot', 'Our lot only'], ['a', 'Our lot + Option A'], ['d', 'Our lot + Option D'], ['copy', 'Copy of "' + (App.plan.name || 'current project') + '"']]
     .forEach(([v, t]) => from.add(new Option(t, v)));
   from.value = 'lot';
   if (!(await dialog('New project', [labeled('Name', name), labeled('Start from', from)], 'Create project'))) return;
-  const plan = from.value === 'copy' ? JSON.parse(lastSaved) : templatePlan(from.value);
+  const plan = from.value === 'copy' ? JSON.parse(lastSaved) : from.value === 'default' ? await loadDefaultPlan() : templatePlan(from.value);
+  if (!plan) return alert('The default project could not be loaded.');
   plan.name = name.value.trim() || 'Untitled';
   await addProject(plan);
 }
 async function addProject(plan) {
   try {
-    if (App.pid && App.server && lastSaved !== savedJson) await savePlan();
+    if (App.pid && lastSaved !== savedJson) await savePlan();
     const id = await Store.create(plan);
     await refreshProjects(); await openProject(id);
   } catch (e) { alert('Could not create the project: ' + e.message); }
@@ -165,19 +209,19 @@ async function renameProject() {
   App.projects.sort(byName); renderProjects();
 }
 async function deleteProject() {
-  const msg = App.server ? 'It is moved to the "trash" folder inside data, so it can be recovered.' : 'This cannot be undone. Use Export first if you want a copy.';
+  const msg = App.server ? 'It is moved to the "trash" folder inside data, so it can be recovered.' : 'This cannot be undone. Use Export first if you want a copy. The default apartment project can be brought back from New project.';
   if (!(await dialog('Delete project', [el('p', `Delete "${App.plan.name || 'this project'}"? ${msg}`)], 'Delete', true))) return;
   try {
     clearTimeout(saveTimer);
     await Store.remove(App.pid);
     App.pid = null;
     let list = await Store.list();
-    if (!list.length) { const p = templatePlan('lot'); p.name = 'My house'; await Store.create(p); list = await Store.list(); }
+    if (!list.length) { const p = (await loadDefaultPlan()) || templatePlan('lot'); if (!p.name) p.name = 'My house'; await Store.create(p); list = await Store.list(); }
     App.projects = list; await openProject(list[0].id);
   } catch (e) { alert('Could not delete the project: ' + e.message); }
 }
 function setPlan(plan, record = true) {
-  App.plan = plan; App.sel = null; App.draft = [];
+  App.plan = plan; App.floor = Math.min(App.floor, plan.floors.length - 1); plan.floors.forEach(f => f.mep = f.mep || []); App.sel = null; App.draft = [];
   if (record) commit(); else lastSaved = JSON.stringify(plan);
   refresh();
 }
@@ -185,7 +229,7 @@ function undo(from, to) {
   if (!from.length) return;
   to.push(lastSaved);
   lastSaved = from.pop();
-  App.plan = JSON.parse(lastSaved); App.sel = null; App.draft = [];
+  App.plan = JSON.parse(lastSaved); App.plan.floors.forEach(f => f.mep = f.mep || []); App.floor = Math.min(App.floor, App.plan.floors.length - 1); App.sel = null; App.draft = [];
   persist(); refresh();
 }
 
@@ -225,9 +269,25 @@ function openingAt(w, p, kind, width) {
   return { id: uid(), wallId: w.id, kind, pos, width: wd, type: App.newDoor, hinge: 'start', side, height: 2.1 };
 }
 const defaultWidth = kind => kind === 'window' ? 1.2 : ({ swing: 0.8, double: 1.4, sliding: 1.2, gate: 3.0 })[App.newDoor];
+// A window aircon sits in the wall: centred on the wall line, front (-y) toward the side the cursor is on,
+// back (+y) outside. About 0.08 m of the casing shows inside the room, the rest hangs out.
+function mountWac(it, p) {
+  let best = null, bd = 0.9;
+  for (const w of F().walls) { if (w.type === 'railing') continue; const d = distSeg(p, w.a, w.b); if (d < bd) { bd = d; best = w; } }
+  if (!best) return false;
+  const { L, u, n } = wallFrame(best);
+  const t = Math.max(it.w / 2 + 0.05, Math.min(L - it.w / 2 - 0.05, V.dot(V.sub(p, best.a), u)));
+  const side = V.dot(V.sub(p, best.a), n) >= 0 ? 1 : -1, out = V.mul(n, -side);
+  const c = V.add(V.add(best.a, V.mul(u, t)), V.mul(out, it.d / 2 - (best.t / 2 + 0.08)));
+  it.x = tidy(c.x); it.y = tidy(c.y); it.rot = Math.round(Math.atan2(-out.x, out.y) * 180 / Math.PI * 10) / 10;
+  return true;
+}
 function newItem(kind, p) {
   const t = ITEM_TYPES[kind];
-  return { id: uid(), kind, x: p.x, y: p.y, w: t.w, d: t.d, h: t.h, rot: 0 };
+  const it = { id: uid(), kind, x: p.x, y: p.y, w: t.w, d: t.d, h: t.h, rot: 0 };
+  if (t.base) it.base = t.base;
+  if (kind === 'wac') mountWac(it, App.cursor || p);
+  return it;
 }
 
 function itemCorners(it) {
@@ -253,11 +313,12 @@ function pick(p) {
   return null;
 }
 function selected() {
-  if (!App.sel) return null;
+  if (!App.sel || App.sel.type === 'mep') return null;
   const key = { wall: 'walls', opening: 'openings', item: 'items', room: 'rooms' }[App.sel.type];
   return F()[key].find(e => e.id === App.sel.id) || null;
 }
 function deleteSelected() {
+  if (App.layer !== 'plan') { if (App.sel && App.sel.type === 'mep') { F().mep = F().mep.filter(x => x.id !== App.sel.id); App.sel = null; commit(); refresh(); } return; }
   const e = selected(); if (!e) return;
   const f = F();
   if (App.sel.type === 'wall') {
@@ -324,7 +385,7 @@ function drawGrid(W, H) {
 
 function drawRoom(r, sel) {
   path(r.pts);
-  ctx.fillStyle = r.type === 'terrace' ? 'rgba(120,180,100,.22)' : 'rgba(255,255,255,.9)';
+  ctx.fillStyle = r.type === 'terrace' ? 'rgba(120,180,100,.22)' : r.type === 'common' ? 'rgba(222,208,180,.55)' : 'rgba(255,255,255,.9)';
   ctx.fill();
   ctx.strokeStyle = sel ? '#2f6fed' : '#c6ccd6'; ctx.lineWidth = sel ? 2.5 : 1; ctx.stroke();
 }
@@ -334,6 +395,14 @@ function drawRoomLabel(r) {
   text({ x: c.x, y: c.y - 16 / App.cam.s }, polyArea(r.pts).toFixed(1) + ' m²', 11, '#6a7280');
 }
 
+const FACING = new Set(['bed', 'toilet', 'sink', 'shower', 'sofa', 'tv', 'chair', 'washer', 'fridge', 'nightstand', 'wac', 'closet', 'counter', 'person']);
+// width along the back edge, depth along the right-hand edge (both outside the object); the height shows when it is selected
+function drawItemSize(it, sel) {
+  if (it.kind === 'person' || it.kind === 'chair' || it.kind === 'landing') return;
+  const c = itemCorners(it), off = 11 / App.cam.s;
+  dimLabel(c[3], c[2], off); dimLabel(c[2], c[1], off);
+  if (sel) text({ x: it.x, y: it.y - 14 / App.cam.s }, `H ${it.h.toFixed(2)} m${it.base ? ' · at ' + it.base.toFixed(2) : ''}`, 10, '#2f6fed');
+}
 function drawItem(it, sel) {
   const t = ITEM_TYPES[it.kind], c = itemCorners(it);
   path(c);
@@ -349,11 +418,61 @@ function drawItem(it, sel) {
     line(local(0, -it.d / 2 + 0.15), tip, '#7a5a2e', 1.5);
     arrowHead(tip, V.sub(tip, local(0, 0)), '#7a5a2e');
     text(local(0, -it.d / 2 + 0.35), 'UP', 10, '#7a5a2e', 0, true);
+  } else if (it.kind === 'sofa' || it.kind === 'chair') {
+    const b = it.kind === 'sofa' ? 0.2 : 0.1;                               // backrest on the +y side
+    path([local(-it.w / 2, it.d / 2 - b), local(it.w / 2, it.d / 2 - b), local(it.w / 2, it.d / 2), local(-it.w / 2, it.d / 2)]);
+    ctx.fillStyle = '#6f7f94'; ctx.fill(); ctx.stroke();
+  } else if (it.kind === 'tv') {
+    path([local(-it.w * 0.45, -0.03), local(it.w * 0.45, -0.03), local(it.w * 0.45, 0.03), local(-it.w * 0.45, 0.03)]);
+    ctx.fillStyle = '#222'; ctx.fill();
+  } else if (it.kind === 'counter') {            // sink bowl on the left, four-burner hob on the right (local x)
+    const sw = Math.min(0.5, it.w * 0.3), sd = Math.min(0.38, it.d * 0.65), sg = it.swap ? -1 : 1, sx = -it.w * 0.25 * sg, cx = it.w * 0.25 * sg;
+    const rect = (x, y, w, d) => [local(x - w / 2, y - d / 2), local(x + w / 2, y - d / 2), local(x + w / 2, y + d / 2), local(x - w / 2, y + d / 2)];
+    path(rect(sx, 0, sw, sd)); ctx.fillStyle = '#cfe3f0'; ctx.fill(); ctx.strokeStyle = '#6b8aa0'; ctx.lineWidth = 1.2; ctx.stroke();
+    const dr = []; for (let k = 0; k < 12; k++) dr.push(local(sx + 0.025 * Math.cos(k * Math.PI / 6), -sd * 0.25 + 0.025 * Math.sin(k * Math.PI / 6)));
+    path(dr); ctx.fillStyle = '#6b8aa0'; ctx.fill();
+    line(local(sx, sd / 2), local(sx, sd / 2 + 0.07), '#6f7682', 2);           // tap
+    const hw = Math.min(0.58, it.w * 0.32), hd = Math.min(0.46, it.d * 0.78);
+    path(rect(cx, 0, hw, hd)); ctx.fillStyle = '#2b2f37'; ctx.fill();
+    for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const b = []; for (let k = 0; k < 16; k++) b.push(local(cx + i * hw * 0.24 + 0.06 * Math.cos(k * Math.PI / 8), j * hd * 0.22 + 0.06 * Math.sin(k * Math.PI / 8)));
+      path(b); ctx.strokeStyle = '#e8b04a'; ctx.lineWidth = 1.4; ctx.stroke();
+    }
+    ctx.strokeStyle = '#6f7682'; ctx.lineWidth = 1;
+  } else if (it.kind === 'wac') {            // through-the-wall unit: slim indoor face, bulky outdoor condenser
+    const cut = -it.d / 2 + 0.16, R = (y0, y1) => [local(-it.w / 2, y0), local(it.w / 2, y0), local(it.w / 2, y1), local(-it.w / 2, y1)];
+    path(R(-it.d / 2, cut)); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = sel ? '#2f6fed' : '#4a515d'; ctx.lineWidth = 1.4; ctx.stroke();
+    for (let k = 1; k <= 3; k++) line(local(-it.w * 0.38, -it.d / 2 + k * 0.035), local(it.w * 0.38, -it.d / 2 + k * 0.035), '#8b95a1', 1);
+    path(R(cut, it.d / 2)); ctx.fillStyle = '#aab4bf'; ctx.fill(); ctx.stroke();
+    const fy = (cut + it.d / 2) / 2, fan = []; for (let k = 0; k < 20; k++) fan.push(local(0.15 * Math.cos(k * Math.PI / 10), fy + 0.15 * Math.sin(k * Math.PI / 10)));
+    path(fan); ctx.fillStyle = '#e4e9ee'; ctx.fill(); ctx.stroke();
+    line(local(-0.15, fy), local(0.15, fy), '#6f7682', 1); line(local(0, fy - 0.15), local(0, fy + 0.15), '#6f7682', 1);
+    line(local(-it.w / 2 - 0.05, cut), local(it.w / 2 + 0.05, cut), '#d9534f', 1.2, [3, 3]);   // where the wall face is
+  } else if (it.kind === 'washer') {
+    const dr = []; for (let k = 0; k < 20; k++) dr.push(local(0.2 * Math.cos(k * Math.PI / 10), 0.2 * Math.sin(k * Math.PI / 10)));
+    path(dr); ctx.fillStyle = '#d3e2ee'; ctx.fill(); ctx.stroke();
+  } else if (it.kind === 'shower') {
+    line(local(-it.w / 2, -it.d / 2), local(it.w / 2, it.d / 2), '#7fa6bd', 1); line(local(-it.w / 2, it.d / 2), local(it.w / 2, -it.d / 2), '#7fa6bd', 1);
+    const dr = []; for (let k = 0; k < 12; k++) dr.push(local(0.05 * Math.cos(k * Math.PI / 6), 0.05 * Math.sin(k * Math.PI / 6)));
+    path(dr); ctx.fillStyle = '#7fa6bd'; ctx.fill();
+  } else if (it.kind === 'sink') {
+    const bowl = []; for (let k = 0; k < 16; k++) bowl.push(local(0.19 * Math.cos(k * Math.PI / 8), 0.11 * Math.sin(k * Math.PI / 8)));
+    path(bowl); ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke();
+  } else if (it.kind === 'toilet') {
+    const bowl = []; for (let k = 0; k < 16; k++) bowl.push(local(0.16 * Math.cos(k * Math.PI / 8), -0.06 + 0.2 * Math.sin(k * Math.PI / 8)));
+    path(bowl); ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke();
+  } else if (it.kind === 'person') {
+    const head = []; for (let k = 0; k < 16; k++) head.push(local(0.11 * Math.cos(k * Math.PI / 8), 0.11 * Math.sin(k * Math.PI / 8)));
+    path(head); ctx.fillStyle = '#f2d2b0'; ctx.fill(); ctx.stroke();
   } else if (it.kind === 'bed') {
     path([local(-it.w / 2, it.d / 2 - 0.4), local(it.w / 2, it.d / 2 - 0.4), local(it.w / 2, it.d / 2), local(-it.w / 2, it.d / 2)]);
     ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke();
   }
-  if (it.kind !== 'column' && it.kind !== 'stair' && it.kind !== 'landing' && App.cam.s > 40) text({ x: it.x, y: it.y }, t.label.replace('Kitchen ', ''), 10, '#4a515d');
+  if (App.opts.facing && FACING.has(it.kind)) {           // arrow out of the front face (local -y): where you stand to use it
+    const f0 = local(0, -it.d / 2), f1 = local(0, -it.d / 2 - 0.28), col = sel ? '#2f6fed' : '#d9534f';
+    line(f0, f1, col, 2); arrowHead(f1, V.sub(f1, f0), col);
+  }
+  if (it.kind !== 'column' && it.kind !== 'person' && it.kind !== 'chair' && it.kind !== 'nightstand' && it.kind !== 'stair' && it.kind !== 'landing' && App.cam.s > 40) text({ x: it.x, y: it.y }, t.label.replace('Kitchen ', ''), 10, '#4a515d');
 }
 
 function drawWall(w, sel, ghost) {
@@ -424,17 +543,24 @@ function draw() {
   const W = canvas.clientWidth, H = canvas.clientHeight, dpr = window.devicePixelRatio || 1;
   if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#f4f5f7'; ctx.fillRect(0, 0, W, H);
-  drawGrid(W, H);
+  if (App.roofView) return drawRoofCanvas(W, H);
+  drawScene(W, H, {});
+}
+// o.planAlpha: 0 hides the architectural plan, 0..1 fades it (used by the SVG export); o.print skips grid, cursor and handles.
+function drawScene(W, H, o) {
+  if (!o.print) { ctx.fillStyle = '#f4f5f7'; ctx.fillRect(0, 0, W, H); drawGrid(W, H); }
   const f = F(), isSel = e => App.sel && App.sel.id === e.id;
-  const lot = App.plan.lot;
+  const lot = App.plan.lot, pa = o.planAlpha === undefined ? 1 : o.planAlpha;
+  if (pa > 0) {
+  ctx.globalAlpha = pa;
   if (lot.length > 2) { path(lot); ctx.fillStyle = 'rgba(214,196,150,.18)'; ctx.fill(); }
   f.rooms.forEach(r => drawRoom(r, isSel(r)));
-  if (App.opts.ghost && App.floor === 1) App.plan.floors[0].walls.forEach(w => drawWall(w, false, true));
-  f.items.filter(i => i.kind !== 'column').forEach(i => drawItem(i, isSel(i)));
+  if (App.opts.ghost && App.floor > 0) App.plan.floors[App.floor - 1].walls.forEach(w => drawWall(w, false, true));
+  f.items.filter(i => i.kind !== 'column' && i.kind !== 'wac').forEach(i => drawItem(i, isSel(i)));
   f.walls.forEach(w => drawWall(w, isSel(w)));
-  f.items.filter(i => i.kind === 'column').forEach(i => drawItem(i, isSel(i)));
+  f.items.filter(i => i.kind === 'column' || i.kind === 'wac').forEach(i => drawItem(i, isSel(i)));
   f.openings.forEach(o => drawOpening(wallById(o.wallId), o, isSel(o)));
+  f.items.forEach(i => { if ((App.opts.sizes && App.cam.s > 28) || isSel(i)) drawItemSize(i, isSel(i)); });
   if (lot.length > 2) {
     ctx.setLineDash([10, 5]); ctx.strokeStyle = '#b4532a'; ctx.lineWidth = 1.5; path(lot); ctx.stroke(); ctx.setLineDash([]);
   }
@@ -444,8 +570,12 @@ function draw() {
     f.walls.forEach(w => { if (isSel(w) || (wallFrame(w).L >= 1 && w.type !== 'railing')) dimLabel(w.a, w.b, w.t / 2 + 9 / App.cam.s); });
   }
   f.rooms.forEach(drawRoomLabel);
+  ctx.globalAlpha = 1;
+  }
+  if (App.layer !== 'plan') Layers.draw();
+  if (o.print) return;
   drawDraft();
-  const sel = selected();
+  const sel = App.layer === 'plan' ? selected() : null;
   if (sel && App.tool === 'select') {
     const handles = App.sel.type === 'wall' ? [sel.a, sel.b] : App.sel.type === 'room' ? sel.pts : [];
     handles.forEach(p => { const s = toScreen(p); ctx.fillStyle = '#fff'; ctx.strokeStyle = '#2f6fed'; ctx.lineWidth = 2; ctx.fillRect(s.x - 5, s.y - 5, 10, 10); ctx.strokeRect(s.x - 5, s.y - 5, 10, 10); });
@@ -458,6 +588,7 @@ function draw() {
 
 function drawDraft() {
   const p = App.cursor; if (!p) return;
+  if (App.layer !== 'plan') return Layers.draft();
   if (App.tool === 'wall' && App.draft.length) {
     const a = App.draft[0], b = snapPoint(p, a, p.shift);
     line(a, b, '#2f9e68', Math.max(2, WALL_TYPES[App.newWall].t * App.cam.s));
@@ -492,11 +623,13 @@ const HINTS = {
   window: 'Move over a wall and click to place a window.',
   stair: 'Click to place stairs, then set width, length and rotation on the right.',
   item: 'Click to place. Switch to Select (V) to move or resize it.',
+  mput: 'Click to place. Wall devices snap to the nearest wall. Esc to stop.',
+  mline: 'Click the start, then click each next point. Esc to finish. Shift = free angle.',
 };
 function setTool(tool, kind = null) {
-  App.tool = tool; App.kind = kind; App.draft = [];
+  App.roofView = false; App.tool = tool; App.kind = kind; App.draft = [];
   if (tool !== 'select') App.sel = null;
-  document.querySelectorAll('#tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === tool && (tool !== 'item' || b.dataset.kind === kind)));
+  document.querySelectorAll('#tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === tool && (!['item', 'mput', 'mline'].includes(tool) || b.dataset.kind === kind)));
   refresh();
 }
 function finishPolygon() {
@@ -521,7 +654,10 @@ canvas.addEventListener('pointerdown', e => {
     if (e.button === 2 && App.draft.length) { App.draft = []; draw(); return; }
     App.drag = { mode: 'pan', sp, cam: { ...App.cam } }; return;
   }
+  if (App.roofView && e.button === 0) { App.drag = { mode: 'pan', sp, cam: { ...App.cam } }; return; }
+  if (App.space && e.button === 0) { App.drag = { mode: 'pan', sp, cam: { ...App.cam } }; canvas.style.cursor = 'grabbing'; return; }
   const t = App.tool;
+  if (App.layer !== 'plan') { Layers.down(p, e, sp); return refresh(); }
   if (t === 'wall') {
     const q = snapPoint(p, App.draft[0], e.shiftKey);
     if (!App.draft.length) App.draft = [q];
@@ -572,7 +708,8 @@ canvas.addEventListener('pointermove', e => {
   App.cursor = { x: p.x, y: p.y, shift: e.shiftKey };
   const d = App.drag;
   if (d) {
-    if (d.mode === 'pan') { App.cam.ox = d.cam.ox + sp.x - d.sp.x; App.cam.oy = d.cam.oy + sp.y - d.sp.y; }
+    if (d.mode === 'mep') Layers.drag(d, p, e);
+    else if (d.mode === 'pan') { App.cam.ox = d.cam.ox + sp.x - d.sp.x; App.cam.oy = d.cam.oy + sp.y - d.sp.y; }
     else if (d.mode === 'end') {
       const q = { x: tidy(round(p.x)), y: tidy(round(p.y)) };
       if (!e.shiftKey) {
@@ -587,7 +724,7 @@ canvas.addEventListener('pointermove', e => {
       d.moved = true;
       const mv = q => ({ x: tidy(q.x + dx), y: tidy(q.y + dy) });
       if (App.sel.type === 'wall') { el.a = mv(d.orig.a); el.b = mv(d.orig.b); }
-      else if (App.sel.type === 'item') { el.x = tidy(d.orig.x + dx); el.y = tidy(d.orig.y + dy); }
+      else if (App.sel.type === 'item') { if (!(el.kind === 'wac' && mountWac(el, p))) { el.x = tidy(d.orig.x + dx); el.y = tidy(d.orig.y + dy); } }
       else if (App.sel.type === 'room') el.pts = d.orig.pts.map(mv);
       else {
         // openings slide along walls and can jump to another wall
@@ -601,8 +738,9 @@ canvas.addEventListener('pointermove', e => {
 });
 
 canvas.addEventListener('pointerup', () => {
+  App.guide = null; if (App.space) canvas.style.cursor = 'grab';
   if (App.drag && App.drag.mode !== 'pan') { commit(); renderPanel(); }
-  App.drag = null;
+  App.drag = null; if (App.plan) draw();
 });
 canvas.addEventListener('pointerleave', () => { App.cursor = null; draw(); });
 canvas.addEventListener('dblclick', () => { if (App.tool === 'room' || App.tool === 'lot') finishPolygon(); });
@@ -664,8 +802,10 @@ function stat(label, value) { const d = el('div', '', 'stat'); d.append(el('span
 
 function renderPanel() {
   const panel = $('#panel'); panel.replaceChildren();
+  if (App.roofView) return roofPanel(panel);
   const add = (...n) => panel.append(...n);
   const apply = fn => v => { fn(v); commit(); refresh(); };
+  if (App.layer !== 'plan') return Layers.panel(panel);
   const s = selected();
   if (s && App.sel.type === 'wall') {
     const { L, u } = wallFrame(s);
@@ -699,6 +839,7 @@ function renderPanel() {
       field(s.kind === 'stair' ? 'Run length (m)' : 'Depth (m)', s.d, apply(v => s.d = v), { min: 0.1 }),
       field(s.kind === 'stair' ? 'Total rise (m)' : 'Height (m)', s.h, apply(v => s.h = v), { min: 0.1, step: 0.1 }),
       field('Rotation (°)', s.rot, apply(v => s.rot = v), { step: 15 }));
+    if (s.kind === 'counter') add(buttons([['Swap sink ⇄ cooking', apply(() => { s.swap = !s.swap; })]]), el('small', 'Sink is on the ' + (s.swap ? 'right' : 'left') + ' and the hob on the ' + (s.swap ? 'left' : 'right') + ' when you face the counter.'));
     if (s.kind === 'landing') add(field('Starts at height (m)', s.base || 0, apply(v => s.base = v), { min: 0, step: 0.1 }));
     if (s.kind === 'stair') {
       add(field('Starts at height (m)', s.base || 0, apply(v => s.base = v), { min: 0, step: 0.1 }));
@@ -712,7 +853,7 @@ function renderPanel() {
   } else if (s && App.sel.type === 'room') {
     add(el('h4', 'Room area'),
       field('Name', s.name, apply(v => s.name = v), { type: 'text' }),
-      field('Type', s.type, apply(v => s.type = v), { options: { room: 'Room', terrace: 'Terrace / balcony' } }),
+      field('Type', s.type, apply(v => s.type = v), { options: { room: 'Room / unit', terrace: 'Terrace / balcony', common: 'Common (landing, hall)' } }),
       stat('Area', polyArea(s.pts).toFixed(2) + ' m²'),
       buttons([['Delete', deleteSelected, 'danger']]));
   } else {
@@ -735,26 +876,29 @@ function renderPanel() {
         App.plan.lot = [{ x: x0, y: y0 }, { x: x0 + dims.front, y: y0 }, { x: x0 + dims.back, y: y0 + dims.depth }, { x: x0, y: y0 + dims.depth }];
         commit(); refresh(); fit();
       }]]));
-    add(el('h4', App.floor ? '2nd floor areas' : 'Ground floor areas'));
+    add(el('h4', floorName(App.floor) + ' areas'));
     const rooms = F().rooms;
     if (!rooms.length) add(el('small', 'No rooms yet. Use Room area (R).'));
     rooms.forEach(r => add(stat(r.name, polyArea(r.pts).toFixed(1) + ' m²')));
     add(el('h4', 'View'),
       field('Snap (m)', App.opts.snap, v => { App.opts.snap = +v; }, { options: { 0.01: '0.01', 0.05: '0.05', 0.1: '0.10', 0.25: '0.25' } }),
+      field('Object sizes (W × D)', App.opts.sizes, v => { App.opts.sizes = v; draw(); }, { type: 'checkbox' }),
       field('Dimensions', App.opts.dims, v => { App.opts.dims = v; draw(); }, { type: 'checkbox' }),
+      field('Facing arrows on objects', App.opts.facing, v => { App.opts.facing = v; draw(); }, { type: 'checkbox' }),
       field('Door motion marks', App.opts.swing, v => { App.opts.swing = v; draw(); }, { type: 'checkbox' }),
       field('Show floor below', App.opts.ghost, v => { App.opts.ghost = v; draw(); }, { type: 'checkbox' }),
-      ...(App.server ? [field('Auto-save to disk', App.opts.autosave, v => {
+      ...([field(App.server ? 'Auto-save to disk' : 'Auto-save in this browser', App.opts.autosave, v => {
         App.opts.autosave = v;
         try { localStorage.setItem(AUTOSAVE_KEY, v ? 'on' : 'off'); } catch (e) { /* ignore */ }
         if (v) markDirty();
-      }, { type: 'checkbox' })] : []),
+      }, { type: 'checkbox' })]),
       buttons([['Zoom to fit', fit]]),
-      el('small', 'Changes are kept in this browser as you work. Save writes them to the plan file on disk. Export downloads a copy. Areas are as drawn, for planning only.'));
+      el('small', 'Changes are saved automatically. Export downloads a copy you can keep or share. Areas are as drawn, for planning only.'));
   }
 }
 
 function refresh() {
+  renderFloorSeg();
   renderPanel();
   $('#hint').textContent = App.view === '3d' ? 'Drag to rotate, right-drag to pan, wheel to zoom.' : HINTS[App.tool];
   $('#undo').disabled = !App.history.length;
@@ -763,13 +907,66 @@ function refresh() {
   if (App.view === '3d' && window.View3D) View3D.rebuild();
 }
 
+// Arrow keys move the selection by one screen pixel (5 with Ctrl); the step is 1/zoom metres.
+let nudgeTimer = 0;
+function nudge(sx, sy, px) {
+  const d = px / App.cam.s, dx = tidy(sx * d), dy = tidy(sy * d), mv = q => ({ x: tidy(q.x + dx), y: tidy(q.y + dy) });
+  const t = App.sel.type;
+  if (t === 'mep') {
+    const m = Layers.selectedEl(); if (!m) return false;
+    if (m.a) { m.a = mv(m.a); m.b = mv(m.b); } else { m.x = tidy(m.x + dx); m.y = tidy(m.y + dy); }
+  } else {
+    const el = selected(); if (!el) return false;
+    if (t === 'wall') { el.a = mv(el.a); el.b = mv(el.b); }
+    else if (t === 'item') { el.x = tidy(el.x + dx); el.y = tidy(el.y + dy); }
+    else if (t === 'room') el.pts = el.pts.map(mv);
+    else { const w = wallById(el.wallId), { u, L } = wallFrame(w); el.pos = tidy(Math.max(el.width / 2, Math.min(L - el.width / 2, el.pos + dx * u.x + dy * u.y))); }
+  }
+  draw(); clearTimeout(nudgeTimer); nudgeTimer = setTimeout(() => { commit(); renderPanel(); }, 350);
+  return true;
+}
+
 // ---------- top bar & keyboard ----------
 document.querySelectorAll('#tools button').forEach(b => b.onclick = () => { if (App.view === '3d') setView('2d'); setTool(b.dataset.tool, b.dataset.kind || null); });
-document.querySelectorAll('#floorSeg button').forEach(b => b.onclick = () => {
-  App.floor = +b.dataset.floor; App.sel = null; App.draft = [];
-  document.querySelectorAll('#floorSeg button').forEach(x => x.classList.toggle('on', x === b));
-  refresh();
-});
+function renderFloorSeg() {
+  if (!App.plan) return;
+  const seg = $('#floorSeg'); seg.replaceChildren();
+  App.plan.floors.forEach((f, i) => {
+    const b = el('button', floorName(i)); b.dataset.floor = i; b.classList.toggle('on', !App.roofView && i === App.floor);
+    b.onclick = () => { App.floor = i; App.roofView = false; App.sel = null; App.draft = []; refresh(); };
+    seg.append(b);
+  });
+  const r = el('button', 'Roof'); r.classList.toggle('on', !!App.roofView); r.title = 'Design the roof';
+  r.onclick = () => { if (App.view === '3d') setView('2d'); App.roofView = true; App.sel = null; App.draft = []; refresh(); };
+  seg.append(r);
+  $('#delFloor').disabled = App.plan.floors.length < 2 || !!App.roofView;
+}
+const newFloorId = () => uid();
+function copyFloor(src) {
+  const wm = new Map(), c = JSON.parse(JSON.stringify(src));
+  c.walls.forEach(w => { const id = newFloorId(); wm.set(w.id, id); w.id = id; });
+  c.openings.forEach(o => { o.id = newFloorId(); o.wallId = wm.get(o.wallId); });
+  c.rooms.forEach(r => r.id = newFloorId()); c.items.forEach(i => i.id = newFloorId()); (c.mep || []).forEach(m => m.id = newFloorId());
+  c.mep = c.mep || [];
+  return c;
+}
+$('#addFloor').onclick = async () => {
+  const n = App.plan.floors.length;
+  if (n >= 12) return alert('That is the most floors this planner handles (12).');
+  const from = document.createElement('select');
+  from.add(new Option('Empty floor', 'empty'));
+  App.plan.floors.forEach((f, i) => from.add(new Option('Copy of ' + floorName(i).toLowerCase(), String(i))));
+  from.value = String(n - 1);
+  if (!(await dialog('Add a floor', [el('p', `This becomes the ${floorName(n).toLowerCase()}, on top of the building.`), labeled('Start from', from)], 'Add floor'))) return;
+  const fl = from.value === 'empty' ? { walls: [], openings: [], rooms: [], items: [], mep: [] } : copyFloor(App.plan.floors[+from.value]);
+  if (from.value !== 'empty') { fl.items = fl.items.filter(i => !['car', 'stair', 'landing'].includes(i.kind)); }   // cars, stairs and landings are drawn again where they belong
+  App.plan.floors.push(fl); App.floor = n; App.roofView = false; App.sel = null; commit(); refresh(); fit();
+};
+$('#delFloor').onclick = async () => {
+  if (App.plan.floors.length < 2) return;
+  if (!(await dialog('Remove floor', [el('p', `Remove the ${floorName(App.floor).toLowerCase()} and everything on it? Floors above it move down. Undo brings it back.`)], 'Remove floor', true))) return;
+  App.plan.floors.splice(App.floor, 1); App.floor = Math.min(App.floor, App.plan.floors.length - 1); App.sel = null; commit(); refresh(); fit();
+};
 function setView(v) {
   App.view = v; App.draft = [];
   document.querySelectorAll('#viewSeg button').forEach(x => x.classList.toggle('on', x.dataset.view === v));
@@ -807,7 +1004,7 @@ function download(name, url) { const a = document.createElement('a'); a.download
 function exportFile() { download('house-plan.json', URL.createObjectURL(new Blob([JSON.stringify(App.plan, null, 1)], { type: 'application/json' }))); }
 $('#export').onclick = exportFile;
 $('#saveBtn').onclick = savePlan;
-window.addEventListener('beforeunload', e => { if (App.server && lastSaved !== savedJson) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (lastSaved !== savedJson) { e.preventDefault(); e.returnValue = ''; } });
 $('#load').onclick = () => $('#file').click();
 $('#file').onchange = async e => {
   const file = e.target.files[0]; e.target.value = '';
@@ -819,37 +1016,56 @@ $('#file').onchange = async e => {
     await addProject(plan);
   } catch (err) { alert('That file is not a House Planner plan.'); }
 };
-const isPlan = p => p && Array.isArray(p.lot) && Array.isArray(p.floors) && p.floors.length === 2;
-$('#png').onclick = () => {
+const isPlan = p => p && Array.isArray(p.lot) && Array.isArray(p.floors) && p.floors.length >= 1;
+function screenPng() {
   const url = App.view === '3d' ? View3D.snapshot() : canvas.toDataURL('image/png');
-  if (url) download(`plan-${App.view}-${App.floor ? '2f' : 'gf'}.png`, url);
-};
+  if (url) download(`plan-${App.view}-${floorCode(App.floor)}.png`, url);
+}
 
 window.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); return savePlan(); }
-  if (e.target.matches('input, select')) return;
+  if (e.target.matches('input, select, textarea')) return;
   const k = e.key.toLowerCase();
+  if (e.code === 'Space') { e.preventDefault(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); if (!App.space) { App.space = true; canvas.style.cursor = 'grab'; } return; }
+  if (k.startsWith('arrow') && App.view === '2d') {
+    e.preventDefault();
+    const dir = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, 1], arrowdown: [0, -1] }[k]; if (!dir) return;
+    if (App.sel && nudge(dir[0], dir[1], e.ctrlKey || e.metaKey ? 5 : 1)) return;
+    const st = e.shiftKey ? 240 : 80;
+    App.cam.ox -= dir[0] * st; App.cam.oy += dir[1] * st; return draw();
+  }
   if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); return undo(App.history, App.future); }
   if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); return undo(App.future, App.history); }
   if (e.ctrlKey || e.metaKey || e.altKey || App.view === '3d') return;
-  const tools = { v: 'select', l: 'lot', r: 'room', w: 'wall', d: 'door', n: 'window', s: 'stair' };
   const s = selected();
-  if (tools[k]) setTool(tools[k]);
+  const keyBtn = [...document.querySelectorAll(App.layer === 'plan' ? '#planTools button[data-key]' : '#layerTools button[data-key]')].find(b => b.dataset.key.toLowerCase() === k);
+  if (keyBtn) keyBtn.click();
   else if (k === 'escape') { if (App.draft.length) { App.draft = []; draw(); } else { App.sel = null; setTool('select'); } }
   else if (k === 'enter') finishPolygon();
   else if (k === 'delete' || k === 'backspace') { e.preventDefault(); deleteSelected(); }
+  else if (App.layer !== 'plan') {
+    const m = Layers.selectedEl();
+    if ((k === 'q' || k === 'e') && m && (m.kind === 'outlet' || m.kind === 'outlet_wet')) { m.spin = (((m.spin || 0) + (k === 'q' ? 15 : -15)) % 360 + 360) % 360; commit(); refresh(); }
+    return;
+  }
   else if (k === 'f' && s && s.kind === 'door') { s.hinge = s.hinge === 'start' ? 'end' : 'start'; commit(); refresh(); }
   else if ((k === 'q' || k === 'e') && s && App.sel.type === 'item') { s.rot = (s.rot + (k === 'q' ? 15 : -15) + 360) % 360; commit(); refresh(); }
 });
+window.addEventListener('keyup', e => { if (e.code === 'Space') { e.preventDefault(); App.space = false; canvas.style.cursor = ''; } });
+window.addEventListener('blur', () => { App.space = false; canvas.style.cursor = ''; });
 window.addEventListener('resize', draw);
 
 (async function start() {
   await detectServer();
+  if (!App.server) await initDb();
   let list = await Store.list();
   if (!App.server && !list.length) {              // plan saved by the first version, in this browser
     try { const raw = localStorage.getItem(STORE); if (raw) { const p = JSON.parse(raw); if (isPlan(p)) { p.name = p.name || 'My house'; await Store.create(p); list = await Store.list(); } } } catch (e) { /* ignore a broken save */ }
   }
-  if (!list.length) { const p = templatePlan('d'); p.name = 'Option D (our lot)'; await Store.create(p); list = await Store.list(); }
+  if (!list.length) {                                // first visit: the apartment project that ships with the site
+    const p = (await loadDefaultPlan()) || templatePlan('d'); if (!p.name) p.name = 'My apartment';
+    await Store.create(p); list = await Store.list();
+  }
   App.projects = list;
   let want = null; try { want = localStorage.getItem(LS_CUR); } catch (e) { /* ignore */ }
   await openProject(list.some(p => p.id === want) ? want : list[0].id);

@@ -15,9 +15,19 @@ const ITEM_TYPES = {
   column:  { label: 'Column', w: 0.25, d: 0.25, h: 3.0, color: '#555b66' },
   bed:     { label: 'Bed', w: 1.4, d: 1.9, h: 0.5, color: '#b9c6e4' },
   toilet:  { label: 'Toilet', w: 0.4, d: 0.65, h: 0.45, color: '#f4f6f8' },
+  sofa:    { label: 'Sofa', w: 1.8, d: 0.85, h: 0.85, color: '#8fa3b8' },
+  tv:      { label: 'TV + stand', w: 1.2, d: 0.4, h: 1.0, color: '#6b5a45' },
+  chair:   { label: 'Dining chair', w: 0.45, d: 0.45, h: 0.9, color: '#b88a5a' },
+  wac:     { label: 'Window aircon', w: 0.6, d: 0.5, h: 0.4, base: 1.6, color: '#e6eaee' },
+  washer:  { label: 'Washing machine', w: 0.6, d: 0.6, h: 0.85, color: '#e9eef2' },
+  fridge:  { label: 'Refrigerator', w: 0.6, d: 0.65, h: 1.7, color: '#e3e8ec' },
+  nightstand: { label: 'Nightstand', w: 0.4, d: 0.4, h: 0.45, color: '#a98f72' },
+  shower:  { label: 'Shower', w: 0.9, d: 0.9, h: 0.05, color: '#cfe3ee' },
+  sink:    { label: 'Lavatory', w: 0.5, d: 0.4, h: 0.85, color: '#eef2f5' },
   counter: { label: 'Kitchen counter', w: 1.8, d: 0.6, h: 0.9, color: '#c9b08a' },
   table:   { label: 'Table', w: 1.0, d: 0.7, h: 0.75, color: '#b88a5a' },
   closet:  { label: 'Closet', w: 1.2, d: 0.55, h: 2.0, color: '#a98f72' },
+  person:  { label: 'Person (1.7 m)', w: 0.5, d: 0.3, h: 1.7, color: '#e0a15c' },
   car:     { label: 'Sedan car', w: 1.8, d: 4.4, h: 1.4, color: '#8d99a8' },
   landing: { label: 'Stair landing', w: 1.0, d: 1.0, h: 0.1, color: '#c9ad82' },
   stair:   { label: 'Stairs', w: 1.0, d: 3.75, h: 3.0, color: '#d8bc90' },
@@ -83,7 +93,7 @@ function doorLeaves(w, o, f) {
 const doorFraction = (o, f) => f === null ? (o.type === 'sliding' || o.type === 'gate' ? 0 : 1) : f;
 
 function emptyPlan() {
-  return { version: 1, lot: [], floors: [0, 1].map(() => ({ walls: [], openings: [], rooms: [], items: [] })) };
+  return { version: 1, lot: [], floors: [0, 1].map(() => ({ walls: [], openings: [], rooms: [], items: [], mep: [] })) };
 }
 
 const LOT = [{ x: 0, y: 0 }, { x: 7.5, y: 0 }, { x: 5.0, y: 9.6 }, { x: 0, y: 9.6 }];
