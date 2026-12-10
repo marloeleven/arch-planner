@@ -60,3 +60,9 @@ button.danger { color: #c0392b; border-color: #e6b3ad; }
 .modal p { margin: 4px 0 8px; }
 .modal .row.end { justify-content: flex-end; margin-top: 14px; }
 .modal button.danger { background: #c0392b; border-color: #c0392b; color: #fff; }
+
+/* Hideable panels */
+#paneBtns { position: absolute; top: 8px; right: 8px; z-index: 5; display: flex; gap: 4px; }
+#paneBtns button { width: 30px; height: 28px; padding: 0; font-size: 15px; background: rgba(255,255,255,.92); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+#paneBtns button.on { background: #2f6fde; color: #fff; border-color: #2f6fde; }
+body.hide-tools nav, body.hide-panel aside, body.hide-head header { display: none; }

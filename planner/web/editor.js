@@ -1036,6 +1036,7 @@ window.addEventListener('keydown', e => {
   }
   if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); return undo(App.history, App.future); }
   if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); return undo(App.future, App.history); }
+  if (!e.ctrlKey && !e.metaKey && !e.altKey && (k === '[' || k === ']' || k === '\\')) { e.preventDefault(); return togglePane(k === '[' ? 'tools' : k === ']' ? 'panel' : 'focus'); }
   if (e.ctrlKey || e.metaKey || e.altKey || App.view === '3d') return;
   const s = selected();
   const keyBtn = [...document.querySelectorAll(App.layer === 'plan' ? '#planTools button[data-key]' : '#layerTools button[data-key]')].find(b => b.dataset.key.toLowerCase() === k);
@@ -1054,6 +1055,29 @@ window.addEventListener('keydown', e => {
 window.addEventListener('keyup', e => { if (e.code === 'Space') { e.preventDefault(); App.space = false; canvas.style.cursor = ''; } });
 window.addEventListener('blur', () => { App.space = false; canvas.style.cursor = ''; });
 window.addEventListener('resize', draw);
+
+// Hide / show the side panels and top bar for a bigger drawing area. Remembered per browser.
+const PANES = (() => { try { return JSON.parse(localStorage.getItem('planner-panes')) || {}; } catch (e) { return {}; } })();
+function applyPanes() {
+  const focus = !!PANES.focus;
+  document.body.classList.toggle('hide-tools', focus || !!PANES.tools);
+  document.body.classList.toggle('hide-panel', focus || !!PANES.panel);
+  document.body.classList.toggle('hide-head', focus);
+  $('#tgTools').classList.toggle('on', focus || !!PANES.tools);
+  $('#tgPanel').classList.toggle('on', focus || !!PANES.panel);
+  $('#tgFocus').classList.toggle('on', focus);
+  try { localStorage.setItem('planner-panes', JSON.stringify(PANES)); } catch (e) {}
+  requestAnimationFrame(() => { if (App.plan) draw(); });
+}
+function togglePane(which) {
+  if (which !== 'focus' && PANES.focus) { PANES.focus = false; PANES.tools = PANES.panel = true; }
+  PANES[which] = !PANES[which];
+  applyPanes();
+}
+$('#tgTools').onclick = () => togglePane('tools');
+$('#tgPanel').onclick = () => togglePane('panel');
+$('#tgFocus').onclick = () => togglePane('focus');
+applyPanes();
 
 (async function start() {
   await detectServer();
