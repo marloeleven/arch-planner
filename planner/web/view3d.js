@@ -360,7 +360,7 @@ window.View3D = (() => {
 
   // ---- Walk-through (first person) ----
   const EYE = 1.6, STEP = 0.35, RADIUS = 0.25;
-  const walk = { sens: +(localStorage.getItem('planner-looksens') || 3), state: null, yaw: 0, pitch: 0, keys: new Set(), feet: 0, vy: 0, last: 0, drag: null, saved: null };
+  const walk = { cyaw: 0, cpitch: 0, mouse: null, sens: +(localStorage.getItem('planner-looksens') || 3), state: null, yaw: 0, pitch: 0, keys: new Set(), feet: 0, vy: 0, last: 0, drag: null, saved: null };
   const ray = () => walk.rc || (walk.rc = new THREE.Raycaster());
   const hud = t => { const h = document.querySelector('#walkHud'); h.hidden = !t; h.innerHTML = t || ''; };
   function startWalk() {
@@ -373,7 +373,7 @@ window.View3D = (() => {
   }
   function stopWalk() {
     if (document.pointerLockElement) document.exitPointerLock();
-    walk.state = null; walk.keys.clear();
+    walk.state = null; walk.keys.clear(); walk.mouse = null; walk.drag = null; renderer.domElement.style.cursor = '';
     if (walk.saved) { camera.position.copy(walk.saved.pos); controls.target.copy(walk.saved.target); camera.fov = walk.saved.fov; camera.updateProjectionMatrix(); camera.up.set(0, 1, 0); camera.lookAt(controls.target); }
     controls.enabled = true; syncPad();
     document.querySelector('#walkBtn').textContent = '🚶 Walk through';
@@ -397,7 +397,7 @@ window.View3D = (() => {
     if (matchMedia('(pointer: coarse)').matches) { hud('Use the arrows to move, drag the view to look · 🎮 hides the controls'); clearTimeout(walk.hudT); walk.hudT = setTimeout(() => { if (walk.state === 'on') hud(''); }, 4000); }
     else walkHud();
     syncPad();
-    if (ev.pointerType === 'mouse') lockMouse();
+    walk.cyaw = walk.yaw; walk.cpitch = walk.pitch;
   }
   // Height of the floor under (x, z), searching from just above the feet so slabs overhead are ignored.
   function groundAt(x, z, from) {
@@ -430,7 +430,20 @@ window.View3D = (() => {
     if (g >= walk.feet - 0.02) { walk.feet = g; walk.vy = 0; }             // step up (stairs)
     else { walk.vy -= 9.8 * dt; walk.feet = Math.max(g, walk.feet + walk.vy * dt); if (walk.feet === g) walk.vy = 0; }
     p.y = walk.feet + EYE;
-    camera.rotation.set(walk.pitch, walk.yaw, 0, 'YXZ');
+    // Edge turn: with the mouse near the left/right (or top/bottom) edge of the view, keep turning slowly.
+    // Works while hovering or dragging, so the cursor can never get stuck against the side of the screen.
+    const m = walk.mouse;
+    if (m && document.pointerLockElement !== renderer.domElement) {
+      const band = (v, from) => Math.sign(v) * Math.min(1, Math.max(0, (Math.abs(v) - from) / (1 - from)));
+      const ex = band(m.x, 0.72), ey = walk.drag ? band(m.y, 0.8) : 0, rate = 0.22 * walk.sens;   // look speed 3 ≈ 0.66 rad/s at the very edge
+      walk.yaw -= ex * ex * Math.sign(ex) * rate * dt;
+      walk.pitch = Math.max(-1.4, Math.min(1.4, walk.pitch - ey * ey * Math.sign(ey) * rate * 0.6 * dt));
+      renderer.domElement.style.cursor = ex < 0 ? 'w-resize' : ex > 0 ? 'e-resize' : ey ? (ey < 0 ? 'n-resize' : 's-resize') : walk.drag ? 'grabbing' : 'grab';
+    }
+    // Smooth the view toward the target angles so mouse moves glide instead of jump.
+    const a = 1 - Math.exp(-dt * 14);
+    walk.cyaw += (walk.yaw - walk.cyaw) * a; walk.cpitch += (walk.pitch - walk.cpitch) * a;
+    camera.rotation.set(walk.cpitch, walk.cyaw, 0, 'YXZ');
   }
   // On-screen controls for touch screens. Hold a button to keep moving.
   const padPref = () => { const v = localStorage.getItem('planner-walkpad'); return v === null ? matchMedia('(pointer: coarse)').matches : v === '1'; };
@@ -484,10 +497,19 @@ window.View3D = (() => {
       if (p && p.catch) p.catch(() => { try { const q = el.requestPointerLock(); q && q.catch && q.catch(() => {}); } catch (e) {} });
     } catch (e) { try { el.requestPointerLock(); } catch (e2) {} }
   }
+  function toggleLock() {
+    if (walk.state !== 'on') return;
+    if (document.pointerLockElement) document.exitPointerLock(); else lockMouse();
+  }
+  function syncLockBtn() {
+    const b = document.querySelector('#lockBtn'); if (!b) return;
+    const on = !!document.pointerLockElement;
+    b.textContent = on ? '🔓 Unlock (Esc)' : '🔒 Lock mouse'; b.classList.toggle('on', on);
+  }
   function walkHud() {
     if (matchMedia('(pointer: coarse)').matches) return;
     if (document.pointerLockElement === renderer.domElement) hud('<b>W A S D</b> / arrows move &nbsp;·&nbsp; mouse to look &nbsp;·&nbsp; <b>Shift</b> run &nbsp;·&nbsp; <b>O</b> doors &nbsp;·&nbsp; <b>Esc</b> frees the mouse');
-    else hud('<b>Click the view</b> to lock the mouse and look around &nbsp;·&nbsp; <b>W A S D</b> move &nbsp;·&nbsp; <b>Esc</b> exits walk');
+    else hud('<b>Drag</b> to look, or rest the mouse near an edge to turn slowly &nbsp;·&nbsp; <b>W A S D</b> move &nbsp;·&nbsp; <b>L</b> lock mouse &nbsp;·&nbsp; <b>Esc</b> exit');
   }
   function buildSens() {
     const d = document.createElement('label');
@@ -497,8 +519,13 @@ window.View3D = (() => {
     const v = document.createElement('b'); v.textContent = walk.sens;
     r.oninput = () => { walk.sens = +r.value; v.textContent = r.value; localStorage.setItem('planner-looksens', r.value); };
     r.onchange = () => r.blur();   // give the keys back to walking
+    r.addEventListener('pointerup', () => setTimeout(() => r.blur(), 0));
     r.addEventListener('keydown', e => e.stopPropagation());
-    d.append('Look speed', r, v);
+    const lk = document.createElement('button');
+    lk.id = 'lockBtn'; lk.type = 'button'; lk.textContent = '🔒 Lock mouse';
+    lk.title = 'Hide the cursor and look with the mouse like a game (L). Esc unlocks.';
+    lk.onclick = e => { e.preventDefault(); toggleLock(); };
+    d.append('Look speed', r, v, lk);
     box.append(d);
   }
 
@@ -510,27 +537,37 @@ window.View3D = (() => {
       const k = 0.0005 * walk.sens;
       walk.yaw -= mx * k; walk.pitch = Math.max(-1.4, Math.min(1.4, walk.pitch - my * k));
     };
+    const track = e => {
+      if (e.pointerType !== 'mouse') return;
+      const r = el.getBoundingClientRect();
+      walk.mouse = { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: ((e.clientY - r.top) / r.height) * 2 - 1 };
+    };
     el.addEventListener('pointerdown', e => {
       if (walk.state === 'place') return placeAt(e);
       if (walk.state !== 'on' || document.pointerLockElement === el) return;
-      if (e.pointerType === 'mouse') lockMouse();
-      walk.drag = { x: e.clientX, y: e.clientY }; el.setPointerCapture(e.pointerId);   // fallback if locking is refused
+      walk.drag = { x: e.clientX, y: e.clientY }; el.setPointerCapture(e.pointerId);
     });
     el.addEventListener('pointermove', e => {
       if (walk.state !== 'on') return;
-      if (document.pointerLockElement === el) look(e.movementX, e.movementY);
-      else if (walk.drag) { look(e.clientX - walk.drag.x, e.clientY - walk.drag.y); walk.drag = { x: e.clientX, y: e.clientY }; }
+      if (document.pointerLockElement === el) return look(e.movementX, e.movementY);
+      track(e);
+      if (walk.drag) { look(e.clientX - walk.drag.x, e.clientY - walk.drag.y); walk.drag = { x: e.clientX, y: e.clientY }; }
     });
     el.addEventListener('pointerup', () => { walk.drag = null; });
-    document.addEventListener('pointerlockchange', () => { walk.drag = null; if (walk.state === 'on') walkHud(); });
+    el.addEventListener('pointerleave', () => { if (!walk.drag) { walk.mouse = null; el.style.cursor = ''; } });
+    el.addEventListener('lostpointercapture', e => { walk.drag = null; if (!el.matches(':hover')) walk.mouse = null; });
+    document.addEventListener('pointerlockchange', () => { walk.drag = null; walk.mouse = null; if (walk.state === 'on') walkHud(); syncLockBtn(); });
     const active = () => App.view === '3d' && running && !document.activeElement?.matches?.('input, select, textarea');
     document.addEventListener('keydown', e => {
+      // Esc always leaves walk mode (first Esc only frees a locked mouse — the browser handles that one)
+      if (e.key === 'Escape' && walk.state && App.view === '3d' && !document.pointerLockElement) { e.preventDefault(); document.activeElement?.blur?.(); return stopWalk(); }
       if (!active()) return;
       const k = e.key.toLowerCase();
       if (k === 'k' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); return walk.state ? stopWalk() : startWalk(); }
       if (!walk.state) return;
       if (k === 'escape') { if (!document.pointerLockElement) stopWalk(); return; }
       if (k === 'o') { document.querySelector('#play')?.click(); return; }
+      if (k === 'l') { toggleLock(); return; }
       if (/^(w|a|s|d|q|e|shift|arrow\w+)$/.test(k)) { e.preventDefault(); e.stopPropagation(); walk.keys.add(k); }
     }, true);
     document.addEventListener('keyup', e => walk.keys.delete(e.key.toLowerCase()), true);
@@ -571,6 +608,19 @@ window.View3D = (() => {
   const walkInfo = () => ({ state: walk.state, x: camera.position.x, y: -camera.position.z, feet: walk.feet, yaw: walk.yaw });
   // test helper: hold keys for `sec` seconds of simulated time
   function walkSim(keys, sec) { keys.forEach(k => walk.keys.add(k)); for (let t = 0; t < sec; t += 0.02) walkStep(0.02); walk.keys.clear(); return walkInfo(); }
-  function walkTo(x, y, yaw, feet = 0.2) { walk.feet = feet; camera.position.set(x, 3, -y); walk.yaw = yaw ?? walk.yaw; }
-  return { show, hide, rebuild, syncChecks, updateDoors, snapshot, walkInfo, walkTo, walkSim };
+  function walkTo(x, y, yaw, feet = 0.2) { walk.feet = feet; camera.position.set(x, 3, -y); walk.yaw = yaw ?? walk.yaw; walk.cyaw = walk.yaw; }
+  // Render one still from a given eye point / look-at point (plan coords x,y and height z) at a set size.
+  function renderShot({ eye, look, fov = 60, w = 1920, h = 1080 }) {
+    if (!renderer) return null;
+    const W0 = box.clientWidth, H0 = box.clientHeight, f0 = camera.fov, p0 = camera.position.clone(), q0 = camera.quaternion.clone(), pr = renderer.getPixelRatio();
+    renderer.setPixelRatio(1); renderer.setSize(w, h, false);
+    camera.aspect = w / h; camera.fov = fov; camera.updateProjectionMatrix();
+    camera.position.set(eye.x, eye.z, -eye.y); camera.up.set(0, 1, 0); camera.lookAt(look.x, look.z, -look.y);
+    renderer.render(scene, camera);
+    const url = renderer.domElement.toDataURL('image/png');
+    camera.position.copy(p0); camera.quaternion.copy(q0); camera.fov = f0;
+    renderer.setPixelRatio(pr); renderer.setSize(W0, H0); camera.aspect = W0 / H0; camera.updateProjectionMatrix();
+    return url;
+  }
+  return { show, hide, rebuild, syncChecks, updateDoors, snapshot, walkInfo, walkTo, walkSim, renderShot };
 })();

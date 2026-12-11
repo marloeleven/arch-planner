@@ -81,3 +81,7 @@ body.hide-tools nav, body.hide-panel aside, body.hide-head header { display: non
 #walkSens { position: absolute; top: 118px; right: 8px; display: flex; align-items: center; gap: 6px; background: rgba(255,255,255,.92); padding: 4px 8px; border-radius: 6px; font-size: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
 #walkSens input { width: 90px; }
 #walkSens b { min-width: 22px; text-align: right; }
+#walkSens #lockBtn { font-size: 12px; padding: 2px 8px; margin-left: 4px; }
+#walkSens #lockBtn.on { background: #2f6fde; color: #fff; border-color: #2f6fde; }
+/* the rules above set display, which would override the hidden attribute */
+#walkPad[hidden], #walkSens[hidden], #padToggle[hidden], #walkHud[hidden], #walkCross[hidden] { display: none !important; }
