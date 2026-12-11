@@ -66,3 +66,18 @@ button.danger { color: #c0392b; border-color: #e6b3ad; }
 #paneBtns button { width: 30px; height: 28px; padding: 0; font-size: 15px; background: rgba(255,255,255,.92); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 #paneBtns button.on { background: #2f6fde; color: #fff; border-color: #2f6fde; }
 body.hide-tools nav, body.hide-panel aside, body.hide-head header { display: none; }
+
+/* On-screen walk controls (touch) */
+#walkPad { position: absolute; inset: auto 0 0 0; pointer-events: none; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 10px 16px; gap: 8px; }
+#walkPad .pad-move, #walkPad .pad-turn { display: grid; grid-template: ". u ." 46px "l . r" 46px ". d ." 46px / 46px 46px 46px; gap: 4px; pointer-events: auto; }
+#walkPad .pad-right { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+#walkPad .pad-extra { display: flex; gap: 6px; pointer-events: auto; }
+#walkPad button { border-radius: 12px; border: 1px solid #ffffff55; background: rgba(30,34,42,.55); color: #fff; font-size: 22px; padding: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
+#walkPad .pad-extra button { font-size: 13px; padding: 7px 10px; }
+#walkPad button.on { background: rgba(47,111,222,.85); }
+#padToggle { position: absolute; top: 80px; right: 8px; width: 38px; height: 32px; padding: 0; font-size: 18px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+#padToggle.on { background: #2f6fde; }
+#three canvas { touch-action: none; }
+#walkSens { position: absolute; top: 118px; right: 8px; display: flex; align-items: center; gap: 6px; background: rgba(255,255,255,.92); padding: 4px 8px; border-radius: 6px; font-size: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+#walkSens input { width: 90px; }
+#walkSens b { min-width: 22px; text-align: right; }

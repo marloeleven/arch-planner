@@ -20,7 +20,7 @@ window.View3D = (() => {
     pick.onchange = () => { showFloors = pick.value; rebuild(); };
     box.append(pick);
     const lay = document.createElement('div');
-    lay.style.cssText = 'position:absolute;top:10px;left:150px;display:flex;gap:10px;background:#fffc;padding:5px 10px;border-radius:6px;font:13px Segoe UI,sans-serif';
+    lay.style.cssText = 'position:absolute;top:10px;left:150px;max-width:calc(100% - 270px);flex-wrap:wrap;display:flex;gap:4px 10px;background:#fffc;padding:5px 10px;border-radius:6px;font:13px Segoe UI,sans-serif';
     [['plan', 'Plan'], ['roof', 'Roof'], ['struct', 'Structure'], ['elec', 'Electrical'], ['plumb', 'Plumbing']].forEach(([k, t]) => {
       const l = document.createElement('label'), c = document.createElement('input');
       c.type = 'checkbox'; c.dataset.k = k; c.checked = App.show3d[k]; c.style.marginRight = '4px';
@@ -28,6 +28,23 @@ window.View3D = (() => {
       l.append(c, t); l.style.cursor = 'pointer'; lay.append(l);
     });
     lay.id = 'layerChecks'; box.append(lay);
+    const wb = document.createElement('button');
+    wb.id = 'walkBtn'; wb.textContent = '🚶 Walk through';
+    wb.title = 'Walk inside the house at eye level (K)';
+    wb.style.cssText = 'position:absolute;top:44px;right:8px;font-size:13px;padding:6px 10px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.15)';
+    wb.onclick = () => (walk.state ? stopWalk() : startWalk());
+    box.append(wb);
+    const hud = document.createElement('div');
+    hud.id = 'walkHud'; hud.hidden = true;
+    hud.style.cssText = 'position:absolute;left:50%;bottom:12px;transform:translateX(-50%);background:rgba(30,34,42,.85);color:#fff;padding:7px 12px;border-radius:6px;font:13px Segoe UI,sans-serif;pointer-events:none;text-align:center';
+    box.append(hud);
+    const cross = document.createElement('div');
+    cross.id = 'walkCross'; cross.hidden = true; cross.textContent = '+';
+    cross.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#fff;font:20px monospace;text-shadow:0 0 3px #000;pointer-events:none';
+    box.append(cross);
+    walkEvents();
+    buildPad();
+    buildSens();
 
     scene = new THREE.Scene();
     scene.background = new THREE.Color('#dfe9f3');
@@ -341,9 +358,188 @@ window.View3D = (() => {
     framed = true;
   }
 
+  // ---- Walk-through (first person) ----
+  const EYE = 1.6, STEP = 0.35, RADIUS = 0.25;
+  const walk = { sens: +(localStorage.getItem('planner-looksens') || 3), state: null, yaw: 0, pitch: 0, keys: new Set(), feet: 0, vy: 0, last: 0, drag: null, saved: null };
+  const ray = () => walk.rc || (walk.rc = new THREE.Raycaster());
+  const hud = t => { const h = document.querySelector('#walkHud'); h.hidden = !t; h.innerHTML = t || ''; };
+  function startWalk() {
+    walk.state = 'place';
+    walk.saved = { pos: camera.position.clone(), target: controls.target.clone(), fov: camera.fov };
+    controls.enabled = false;
+    document.querySelector('#walkBtn').textContent = '✕ Exit walk';
+    document.querySelector('#hint').style.visibility = 'hidden';
+    hud('Click a spot on the floor where you want to start &nbsp;·&nbsp; Esc to cancel');
+  }
+  function stopWalk() {
+    if (document.pointerLockElement) document.exitPointerLock();
+    walk.state = null; walk.keys.clear();
+    if (walk.saved) { camera.position.copy(walk.saved.pos); controls.target.copy(walk.saved.target); camera.fov = walk.saved.fov; camera.updateProjectionMatrix(); camera.up.set(0, 1, 0); camera.lookAt(controls.target); }
+    controls.enabled = true; syncPad();
+    document.querySelector('#walkBtn').textContent = '🚶 Walk through';
+    document.querySelector('#walkCross').hidden = true;
+    hud(''); document.querySelector('#hint').style.visibility = '';
+  }
+  function placeAt(ev) {
+    const r = renderer.domElement.getBoundingClientRect();
+    const v = new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+    const rc = ray(); rc.far = 500; rc.setFromCamera(v, camera);
+    const hit = rc.intersectObjects(scene.children, true).find(h => h.object.isMesh && h.object.material.opacity > 0.6);
+    if (!hit) return;
+    walk.feet = hit.point.y; walk.vy = 0;
+    camera.position.set(hit.point.x, walk.feet + EYE, hit.point.z);
+    // face toward the middle of the building
+    const t = walk.saved.target;
+    walk.yaw = Math.atan2(-(t.x - hit.point.x), -(t.z - hit.point.z)); walk.pitch = 0;
+    camera.fov = 70; camera.updateProjectionMatrix();
+    walk.state = 'on'; walk.last = performance.now();
+    document.querySelector('#walkCross').hidden = false;
+    if (matchMedia('(pointer: coarse)').matches) { hud('Use the arrows to move, drag the view to look · 🎮 hides the controls'); clearTimeout(walk.hudT); walk.hudT = setTimeout(() => { if (walk.state === 'on') hud(''); }, 4000); }
+    else walkHud();
+    syncPad();
+    if (ev.pointerType === 'mouse') lockMouse();
+  }
+  // Height of the floor under (x, z), searching from just above the feet so slabs overhead are ignored.
+  function groundAt(x, z, from) {
+    const rc = ray(); rc.far = 40;
+    rc.set(new THREE.Vector3(x, from, z), new THREE.Vector3(0, -1, 0));
+    const hit = rc.intersectObjects(scene.children, true).find(h => h.object.isMesh && h.object.material.opacity > 0.6);
+    return hit ? hit.point.y : -0.12;
+  }
+  function blocked(x, z, dx, dz) {
+    const len = Math.hypot(dx, dz); if (!len) return false;
+    const dir = new THREE.Vector3(dx / len, 0, dz / len), rc = ray(); rc.far = len + RADIUS;
+    for (const h of [STEP + 0.05, 1.0, 1.5]) {
+      rc.set(new THREE.Vector3(x, walk.feet + h, z), dir);
+      if (rc.intersectObjects(scene.children, true).some(i => i.object.isMesh)) return true;
+    }
+    return false;
+  }
+  function walkStep(dt) {
+    const k = walk.keys, f = (k.has('w') || k.has('arrowup')) - (k.has('s') || k.has('arrowdown')), sd = (k.has('d') || k.has('arrowright')) - (k.has('a') || k.has('arrowleft'));
+    if (k.has('q')) walk.yaw += 1.8 * dt; if (k.has('e')) walk.yaw -= 1.8 * dt;
+    if (k.has('lookup')) walk.pitch = Math.min(1.4, walk.pitch + 1.2 * dt); if (k.has('lookdown')) walk.pitch = Math.max(-1.4, walk.pitch - 1.2 * dt);
+    const sp = (k.has('shift') || walk.run ? 3.2 : 1.4) * dt, p = camera.position;
+    if (f || sd) {
+      const n = Math.hypot(f, sd), sy = Math.sin(walk.yaw), cy = Math.cos(walk.yaw);
+      const dx = (-sy * f + cy * sd) / n * sp, dz = (-cy * f - sy * sd) / n * sp;
+      if (!blocked(p.x, p.z, dx, 0)) p.x += dx;
+      if (!blocked(p.x, p.z, 0, dz)) p.z += dz;
+    }
+    const g = groundAt(p.x, p.z, walk.feet + STEP + 0.05);
+    if (g >= walk.feet - 0.02) { walk.feet = g; walk.vy = 0; }             // step up (stairs)
+    else { walk.vy -= 9.8 * dt; walk.feet = Math.max(g, walk.feet + walk.vy * dt); if (walk.feet === g) walk.vy = 0; }
+    p.y = walk.feet + EYE;
+    camera.rotation.set(walk.pitch, walk.yaw, 0, 'YXZ');
+  }
+  // On-screen controls for touch screens. Hold a button to keep moving.
+  const padPref = () => { const v = localStorage.getItem('planner-walkpad'); return v === null ? matchMedia('(pointer: coarse)').matches : v === '1'; };
+  function buildPad() {
+    const pad = document.createElement('div');
+    pad.id = 'walkPad'; pad.hidden = true;
+    const btn = (key, label, title, area) => {
+      const b = document.createElement('button');
+      b.textContent = label; b.title = title; b.style.gridArea = area;
+      const on = e => { e.preventDefault(); b.setPointerCapture?.(e.pointerId); walk.keys.add(key); b.classList.add('on'); };
+      const off = () => { walk.keys.delete(key); b.classList.remove('on'); };
+      b.addEventListener('pointerdown', on);
+      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => b.addEventListener(t, off));
+      b.addEventListener('contextmenu', e => e.preventDefault());
+      return b;
+    };
+    const move = document.createElement('div'); move.className = 'pad-move';
+    move.append(btn('w', '▲', 'Forward', 'u'), btn('a', '◀', 'Step left', 'l'), btn('d', '▶', 'Step right', 'r'), btn('s', '▼', 'Back', 'd'));
+    const turn = document.createElement('div'); turn.className = 'pad-turn';
+    turn.append(btn('q', '⟲', 'Turn left', 'l'), btn('e', '⟳', 'Turn right', 'r'), btn('lookup', '⌃', 'Look up', 'u'), btn('lookdown', '⌄', 'Look down', 'd'));
+    const extra = document.createElement('div'); extra.className = 'pad-extra';
+    const run = document.createElement('button'); run.textContent = '🏃 Run'; run.title = 'Run on / off';
+    run.onclick = () => { walk.run = !walk.run; run.classList.toggle('on', walk.run); };
+    const doors = document.createElement('button'); doors.textContent = '🚪 Doors'; doors.title = 'Open / close doors';
+    doors.onclick = () => document.querySelector('#play')?.click();
+    extra.append(run, doors);
+    const right = document.createElement('div'); right.className = 'pad-right';
+    right.append(extra, turn);
+    pad.append(move, right);
+    box.append(pad);
+    const tg = document.createElement('button');
+    tg.id = 'padToggle'; tg.textContent = '🎮'; tg.title = 'Show / hide the on-screen walk controls';
+    tg.hidden = true;
+    tg.onclick = () => { localStorage.setItem('planner-walkpad', padPref() ? '0' : '1'); syncPad(); };
+    box.append(tg);
+  }
+  function syncPad() {
+    const on = walk.state === 'on', show = on && padPref();
+    document.querySelector('#walkPad').hidden = !show;
+    document.querySelector('#walkSens').hidden = !on;
+    const tg = document.querySelector('#padToggle'); tg.hidden = !on; tg.classList.toggle('on', show);
+    if (!show) { walk.keys.clear(); document.querySelectorAll('#walkPad .pad-move .on, #walkPad .pad-turn .on').forEach(b => b.classList.remove('on')); }
+  }
+
+  // Hides the cursor and keeps the mouse inside the view, so it can't run off the edge.
+  function lockMouse() {
+    const el = renderer.domElement;
+    if (!el.requestPointerLock || document.pointerLockElement === el) return;
+    try {
+      const p = el.requestPointerLock({ unadjustedMovement: true });   // raw movement: no OS acceleration jumps
+      if (p && p.catch) p.catch(() => { try { const q = el.requestPointerLock(); q && q.catch && q.catch(() => {}); } catch (e) {} });
+    } catch (e) { try { el.requestPointerLock(); } catch (e2) {} }
+  }
+  function walkHud() {
+    if (matchMedia('(pointer: coarse)').matches) return;
+    if (document.pointerLockElement === renderer.domElement) hud('<b>W A S D</b> / arrows move &nbsp;·&nbsp; mouse to look &nbsp;·&nbsp; <b>Shift</b> run &nbsp;·&nbsp; <b>O</b> doors &nbsp;·&nbsp; <b>Esc</b> frees the mouse');
+    else hud('<b>Click the view</b> to lock the mouse and look around &nbsp;·&nbsp; <b>W A S D</b> move &nbsp;·&nbsp; <b>Esc</b> exits walk');
+  }
+  function buildSens() {
+    const d = document.createElement('label');
+    d.id = 'walkSens'; d.hidden = true; d.title = 'How fast the view turns when you move the mouse or drag';
+    const r = document.createElement('input');
+    r.type = 'range'; r.min = 1; r.max = 10; r.step = 0.5; r.value = walk.sens;
+    const v = document.createElement('b'); v.textContent = walk.sens;
+    r.oninput = () => { walk.sens = +r.value; v.textContent = r.value; localStorage.setItem('planner-looksens', r.value); };
+    r.onchange = () => r.blur();   // give the keys back to walking
+    r.addEventListener('keydown', e => e.stopPropagation());
+    d.append('Look speed', r, v);
+    box.append(d);
+  }
+
+  function walkEvents() {
+    const el = renderer.domElement;
+    // Look speed: 1 (slow) … 10 (fast). Spikes (e.g. the first event after locking) are ignored.
+    const look = (mx, my) => {
+      if (Math.abs(mx) > 150 || Math.abs(my) > 150) return;
+      const k = 0.0005 * walk.sens;
+      walk.yaw -= mx * k; walk.pitch = Math.max(-1.4, Math.min(1.4, walk.pitch - my * k));
+    };
+    el.addEventListener('pointerdown', e => {
+      if (walk.state === 'place') return placeAt(e);
+      if (walk.state !== 'on' || document.pointerLockElement === el) return;
+      if (e.pointerType === 'mouse') lockMouse();
+      walk.drag = { x: e.clientX, y: e.clientY }; el.setPointerCapture(e.pointerId);   // fallback if locking is refused
+    });
+    el.addEventListener('pointermove', e => {
+      if (walk.state !== 'on') return;
+      if (document.pointerLockElement === el) look(e.movementX, e.movementY);
+      else if (walk.drag) { look(e.clientX - walk.drag.x, e.clientY - walk.drag.y); walk.drag = { x: e.clientX, y: e.clientY }; }
+    });
+    el.addEventListener('pointerup', () => { walk.drag = null; });
+    document.addEventListener('pointerlockchange', () => { walk.drag = null; if (walk.state === 'on') walkHud(); });
+    const active = () => App.view === '3d' && running && !document.activeElement?.matches?.('input, select, textarea');
+    document.addEventListener('keydown', e => {
+      if (!active()) return;
+      const k = e.key.toLowerCase();
+      if (k === 'k' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); return walk.state ? stopWalk() : startWalk(); }
+      if (!walk.state) return;
+      if (k === 'escape') { if (!document.pointerLockElement) stopWalk(); return; }
+      if (k === 'o') { document.querySelector('#play')?.click(); return; }
+      if (/^(w|a|s|d|q|e|shift|arrow\w+)$/.test(k)) { e.preventDefault(); e.stopPropagation(); walk.keys.add(k); }
+    }, true);
+    document.addEventListener('keyup', e => walk.keys.delete(e.key.toLowerCase()), true);
+    window.addEventListener('blur', () => walk.keys.clear());
+  }
+
   function loop() {
     if (!running) return;
-    controls.update();
+    if (walk.state === 'on') { const now = performance.now(); walkStep(Math.min(0.1, (now - walk.last) / 1000)); walk.last = now; } else if (!walk.state) controls.update();
     renderer.render(scene, camera);
     requestAnimationFrame(loop);
   }
@@ -365,12 +561,16 @@ window.View3D = (() => {
     rebuild();
     if (!running) { running = true; loop(); }
   }
-  function hide() { running = false; }
+  function hide() { if (walk.state) stopWalk(); running = false; }
   function snapshot() {
     if (!renderer) return null;
     renderer.render(scene, camera);
     return renderer.domElement.toDataURL('image/png');
   }
   function syncChecks() { document.querySelectorAll('#layerChecks input').forEach(c => { c.checked = App.show3d[c.dataset.k]; }); }
-  return { show, hide, rebuild, syncChecks, updateDoors, snapshot };
+  const walkInfo = () => ({ state: walk.state, x: camera.position.x, y: -camera.position.z, feet: walk.feet, yaw: walk.yaw });
+  // test helper: hold keys for `sec` seconds of simulated time
+  function walkSim(keys, sec) { keys.forEach(k => walk.keys.add(k)); for (let t = 0; t < sec; t += 0.02) walkStep(0.02); walk.keys.clear(); return walkInfo(); }
+  function walkTo(x, y, yaw, feet = 0.2) { walk.feet = feet; camera.position.set(x, 3, -y); walk.yaw = yaw ?? walk.yaw; }
+  return { show, hide, rebuild, syncChecks, updateDoors, snapshot, walkInfo, walkTo, walkSim };
 })();
